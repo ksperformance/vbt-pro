@@ -14,14 +14,25 @@
 </head>
 <body>
   <main>
-    <!-- ===== Trening: before connecting ===== -->
-    <section id="setup" class="screen" data-tab="training">
+    <!-- ===== Ekran główny ===== -->
+    <section id="home" class="screen" data-tab="home">
+      <header class="home-bar"><button id="open-settings" class="btn ghost" aria-label="Ustawienia"></button></header>
       <div class="brand">
         <div class="logo">VBT Pro</div>
         <p class="muted">Pomiar prędkości sztangi</p>
       </div>
+      <div class="home-menu">
+        <button class="home-tile" data-go="training"><span data-icon="training"></span>Trening</button>
+        <button class="home-tile" data-go="athletes"><span data-icon="athletes"></span>Zawodnicy</button>
+      </div>
+    </section>
+
+    <!-- ===== Trening: before connecting ===== -->
+    <section id="setup" class="screen" data-tab="training">
+      <header class="bar"><button class="btn ghost back" data-home></button></header>
+      <h1 class="display">Trening</h1>
+      <label class="field"><span class="muted">Zawodnik</span><select class="athlete-pick"></select></label>
       <button id="setup-card" class="card setup-card">
-        <span class="label">Zawodnik</span><span id="setup-athlete" class="value"></span>
         <span class="label">Ćwiczenie</span><span id="setup-exercise" class="value"></span>
         <span class="label">Ciężar</span><span id="setup-load" class="value"></span>
         <span class="label">Strefa</span><span id="setup-zone" class="value"></span>
@@ -37,9 +48,13 @@
     <!-- ===== Trening: live ===== -->
     <section id="live" class="screen" data-tab="training" hidden>
       <header class="live-head">
+        <button class="btn ghost back" data-home></button>
         <span id="conn" class="conn"><i></i><span id="conn-text"></span></span>
-        <button id="live-who" class="who"></button>
       </header>
+      <div class="live-pick">
+        <select class="athlete-pick" aria-label="Zawodnik"></select>
+        <button id="live-who" class="btn"></button>
+      </div>
       <div class="live-title">
         <h1 id="live-exercise" class="display"></h1>
         <div id="live-progress" class="sub"></div>
@@ -69,9 +84,17 @@
         </div>
       </div>
 
+      <div id="delay-row" class="delay-row">
+        <span class="muted">Odliczanie</span>
+        <div id="delay" class="segmented" role="radiogroup" aria-label="Odliczanie">
+          <button type="button" role="radio" data-delay="3">3 s</button>
+          <button type="button" role="radio" data-delay="5">5 s</button>
+        </div>
+      </div>
       <div class="actions">
-        <button id="new-set" class="btn">Nowa seria</button>
         <button id="finish" class="btn danger">Zakończ trening</button>
+        <button id="start-set" class="btn primary">Start</button>
+        <button id="save-set" class="btn primary" hidden>Zapisz serię</button>
       </div>
     </section>
 
@@ -95,6 +118,7 @@
 
     <!-- ===== Strefy ===== -->
     <section id="zones" class="screen" data-tab="zones" hidden>
+      <header class="bar"><button class="btn ghost back" data-back></button></header>
       <h1 class="display">Strefy prędkości</h1>
       <p class="muted">Aktywna strefa koloruje powtórzenia i wypełnia pierścień. Dotknij strefy, żeby ją włączyć.</p>
       <div id="zone-list" class="zone-list"></div>
@@ -132,6 +156,7 @@
 
     <!-- ===== Zawodnicy ===== -->
     <section id="athletes" class="screen" data-tab="athletes" hidden>
+      <header class="bar"><button class="btn ghost back" data-home></button></header>
       <h1 class="display">Zawodnicy</h1>
       <div class="search"><span id="search-icon"></span><input id="athlete-search" type="search" placeholder="Szukaj zawodnika"></div>
       <ul id="athlete-list" class="list"></ul>
@@ -192,7 +217,9 @@
 
     <!-- ===== Ustawienia ===== -->
     <section id="settings" class="screen" data-tab="settings" hidden>
+      <header class="bar"><button class="btn ghost back" data-home></button></header>
       <h1 class="display">Ustawienia</h1>
+      <button id="open-zones" class="btn">Strefy prędkości</button>
 
       <div class="card">
         <label class="field">
@@ -236,7 +263,6 @@
     <form id="sheet-form" class="sheet" method="dialog">
       <div class="sheet-grip"></div>
       <h2 class="display-sm">SERIA</h2>
-      <label class="field"><span class="muted">Zawodnik</span><select id="sheet-athlete"></select></label>
       <label class="field"><span class="muted">Ćwiczenie</span><input id="sheet-exercise" list="exercise-list" maxlength="40" autocomplete="off" placeholder="Np. Przysiad"></label>
       <datalist id="exercise-list"></datalist>
       <div class="field">
@@ -255,12 +281,11 @@
     </form>
   </div>
 
-  <nav class="tabbar" aria-label="Główne">
-    <button data-tab="training"><span data-icon="training"></span>Trening</button>
-    <button data-tab="zones"><span data-icon="zone"></span>Strefy</button>
-    <button data-tab="athletes"><span data-icon="athletes"></span>Zawodnicy</button>
-    <button data-tab="settings"><span data-icon="settings"></span>Ustawienia</button>
-  </nav>
+  <div id="countdown" class="countdown" role="alert" hidden>
+    <span class="muted">Przygotuj się</span>
+    <b id="countdown-value"></b>
+    <button id="countdown-cancel" class="btn">Anuluj</button>
+  </div>
 
   <script type="module" src="js/main.js"></script>
 </body>
