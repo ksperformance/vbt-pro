@@ -41,6 +41,8 @@
       <p id="connect-error" class="notice" hidden></p>
       <div class="stack">
         <button id="connect" class="btn primary">Połącz z czujnikiem</button>
+        <button id="resume" class="btn primary" hidden>Dalej (czujnik połączony)</button>
+        <button id="disconnect" class="btn" hidden>Rozłącz czujnik</button>
         <button id="demo" class="btn">Tryb demo</button>
       </div>
     </section>
@@ -103,6 +105,7 @@
       <header class="bar"><button class="btn ghost back" data-back></button></header>
       <h1 id="summary-title" class="display"></h1>
       <p id="summary-date" class="muted"></p>
+      <button id="edit-workout" class="btn outline"></button>
       <div id="summary-intel" class="card"></div>
       <div id="summary-sets"></div>
       <div class="card">
@@ -263,6 +266,10 @@
     <form id="sheet-form" class="sheet" method="dialog">
       <div class="sheet-grip"></div>
       <h2 class="display-sm">SERIA</h2>
+      <div class="field">
+        <span class="muted">Strefa: <b id="sheet-zone-name"></b></span>
+        <input id="sheet-zone" class="zone-slider" type="range" min="0" step="1" aria-label="Strefa prędkości">
+      </div>
       <label class="field"><span class="muted">Ćwiczenie</span><input id="sheet-exercise" list="exercise-list" maxlength="40" autocomplete="off" placeholder="Np. Przysiad"></label>
       <datalist id="exercise-list"></datalist>
       <div class="field">
@@ -277,6 +284,19 @@
       <div class="actions">
         <button type="button" id="sheet-cancel" class="btn">Anuluj</button>
         <button type="submit" class="btn primary">Zapisz</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="edit-sheet" class="sheet-backdrop" hidden>
+    <form id="edit-form" class="sheet edit-sheet">
+      <h2 class="display-sm">EDYCJA TRENINGU</h2>
+      <label class="field"><span class="muted">Zawodnik</span><select id="edit-athlete"></select></label>
+      <div id="edit-sets"></div>
+      <datalist id="edit-exercises"></datalist>
+      <div class="actions">
+        <button type="button" id="edit-cancel" class="btn">Anuluj</button>
+        <button type="submit" class="btn primary">Zapisz zmiany</button>
       </div>
     </form>
   </div>
