@@ -1,5 +1,5 @@
 // Network first so updates show up right away; the cache only serves the app offline (e.g. gym without signal).
-const CACHE = 'vbtpro-v4';
+const CACHE = 'vbtpro-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'css/style.css',
   'js/main.js', 'js/analysis.js', 'js/protocol.js', 'js/sensor.js', 'js/settings.js', 'js/history.js',

@@ -66,8 +66,8 @@ export function ring({ fraction, status, tickAt = null }) {
 /** Vertical bars of mean velocity per rep, labelled with values; zone band drawn behind when given. */
 export function barChart(values, { zone = null, statusOf = () => '' } = {}) {
   const w = 320;
-  const h = 150;
-  const pad = { l: 28, r: 6, t: 18, b: 20 };
+  const h = 170;
+  const pad = { l: 28, r: 6, t: 36, b: 20 };
   const top = Math.max(...values, zone?.max ?? 0, 0.2) * 1.15;
   const y = (v) => pad.t + (h - pad.t - pad.b) * (1 - v / top);
   const step = (w - pad.l - pad.r) / values.length;
@@ -78,7 +78,7 @@ export function barChart(values, { zone = null, statusOf = () => '' } = {}) {
   const bars = values.map((v, i) => {
     const x = pad.l + step * i + (step - bw) / 2;
     return `<rect class="bar ${statusOf(v)}" x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="3"/>
-      <text class="bar-label" x="${x + bw / 2}" y="${y(v) - 5}" text-anchor="middle">${fmt(v, 2)}</text>
+      <text class="bar-label" transform="translate(${x + bw / 2} ${y(v) - 4}) rotate(-90)" dominant-baseline="central">${fmt(v, 2)}</text>
       <text class="axis" x="${x + bw / 2}" y="${h - 5}" text-anchor="middle">${i + 1}</text>`;
   }).join('');
   return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Prędkość średnia w kolejnych powtórzeniach">${band}${grid}${bars}</svg>`;
