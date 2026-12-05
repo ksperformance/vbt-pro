@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08090b">
+  <title>VBT Pro</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main>
+    <!-- ===== Trening: before connecting ===== -->
+    <section id="setup" class="screen" data-tab="training">
+      <div class="brand">
+        <div class="logo">VBT Pro</div>
+        <p class="muted">Pomiar prędkości sztangi</p>
+      </div>
+      <button id="setup-card" class="card setup-card">
+        <span class="label">Zawodnik</span><span id="setup-athlete" class="value"></span>
+        <span class="label">Ćwiczenie</span><span id="setup-exercise" class="value"></span>
+        <span class="label">Ciężar</span><span id="setup-load" class="value"></span>
+        <span class="label">Strefa</span><span id="setup-zone" class="value"></span>
+      </button>
+      <p id="no-bluetooth" class="notice" hidden>Ta przeglądarka nie obsługuje Bluetooth. Otwórz stronę w Chrome na Androidzie.</p>
+      <p id="connect-error" class="notice" hidden></p>
+      <div class="stack">
+        <button id="connect" class="btn primary">Połącz z czujnikiem</button>
+        <button id="demo" class="btn">Tryb demo</button>
+      </div>
+    </section>
+
+    <!-- ===== Trening: live ===== -->
+    <section id="live" class="screen" data-tab="training" hidden>
+      <header class="live-head">
+        <span id="conn" class="conn"><i></i><span id="conn-text"></span></span>
+        <button id="live-who" class="who"></button>
+      </header>
+      <div class="live-title">
+        <h1 id="live-exercise" class="display"></h1>
+        <div id="live-progress" class="sub"></div>
+      </div>
+
+      <div class="ring-wrap">
+        <div id="ring"></div>
+        <div class="ring-center">
+          <div id="ring-label" class="ring-label"></div>
+          <div id="ring-value" class="ring-value">–</div>
+          <div id="ring-unit" class="ring-unit"></div>
+        </div>
+      </div>
+      <div id="ring-zone" class="ring-zone"></div>
+
+      <div id="tiles" class="stat-row"></div>
+
+      <div class="card set-card">
+        <div class="set-head">
+          <span class="display-sm">SERIA</span>
+          <span id="set-avg" class="muted"></span>
+          <span id="set-max" class="muted"></span>
+        </div>
+        <div id="reps-wrap" class="reps-wrap">
+          <ol id="reps" class="reps"></ol>
+          <p id="waiting" class="muted center">Czekam na pierwsze powtórzenie…</p>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="new-set" class="btn">Nowa seria</button>
+        <button id="finish" class="btn danger">Zakończ trening</button>
+      </div>
+    </section>
+
+    <!-- ===== Podsumowanie treningu ===== -->
+    <section id="summary" class="screen" hidden>
+      <header class="bar"><button class="btn ghost back" data-back></button></header>
+      <h1 id="summary-title" class="display"></h1>
+      <p id="summary-date" class="muted"></p>
+      <div id="summary-intel" class="card"></div>
+      <div id="summary-sets"></div>
+      <div class="card">
+        <label class="display-sm" for="summary-comment">KOMENTARZ</label>
+        <textarea id="summary-comment" rows="3" placeholder="Np. kontroluj tempo opuszczania"></textarea>
+      </div>
+      <div class="actions">
+        <button id="delete-workout" class="btn icon danger" aria-label="Usuń trening"></button>
+        <button id="export" class="btn icon" aria-label="Eksport CSV"></button>
+        <button id="approve" class="btn primary"></button>
+      </div>
+    </section>
+
+    <!-- ===== Strefy ===== -->
+    <section id="zones" class="screen" data-tab="zones" hidden>
+      <h1 class="display">Strefy prędkości</h1>
+      <p class="muted">Aktywna strefa koloruje powtórzenia i wypełnia pierścień. Dotknij strefy, żeby ją włączyć.</p>
+      <div id="zone-list" class="zone-list"></div>
+      <button id="add-zone" class="btn outline"></button>
+
+      <div class="card">
+        <div class="display-sm">WARTOŚĆ GŁÓWNA</div>
+        <p class="muted hint">To, co pokazuje środek pierścienia. Moc wymaga podania ciężaru.</p>
+        <div id="ring-metric" class="segmented" role="radiogroup"></div>
+      </div>
+    </section>
+
+    <section id="zone-edit" class="screen" hidden>
+      <header class="bar"><button class="btn ghost back" data-back></button></header>
+      <h1 id="zone-edit-title" class="display"></h1>
+      <div class="card">
+        <label class="field"><span class="muted">Nazwa</span><input id="zone-name" type="text" maxlength="30"></label>
+        <div class="range-values">
+          <div><span class="muted">Dolna granica</span><input id="zone-min-input" type="number" step="0.01" min="0" max="1.5" inputmode="decimal"></div>
+          <div><span class="muted">Górna granica</span><input id="zone-max-input" type="number" step="0.01" min="0" max="1.5" inputmode="decimal"></div>
+        </div>
+        <div class="dual-range">
+          <div id="zone-fill" class="dual-fill"></div>
+          <input id="zone-min" type="range" min="0" max="1.5" step="0.01" aria-label="Dolna granica">
+          <input id="zone-max" type="range" min="0" max="1.5" step="0.01" aria-label="Górna granica">
+        </div>
+        <div class="range-scale muted"><span>0,00 m/s</span><span>1,50+ m/s</span></div>
+        <p id="zone-range-text" class="center"></p>
+      </div>
+      <div class="actions">
+        <button id="zone-delete" class="btn icon danger" aria-label="Usuń strefę"></button>
+        <button id="zone-save" class="btn primary"></button>
+      </div>
+    </section>
+
+    <!-- ===== Zawodnicy ===== -->
+    <section id="athletes" class="screen" data-tab="athletes" hidden>
+      <h1 class="display">Zawodnicy</h1>
+      <div class="search"><span id="search-icon"></span><input id="athlete-search" type="search" placeholder="Szukaj zawodnika"></div>
+      <ul id="athlete-list" class="list"></ul>
+      <form id="add-athlete" class="add-row">
+        <input id="new-athlete" type="text" maxlength="40" placeholder="Imię i nazwisko" autocomplete="off">
+        <button class="btn primary" type="submit">Dodaj</button>
+      </form>
+    </section>
+
+    <section id="athlete" class="screen" hidden>
+      <header class="bar"><button class="btn ghost back" data-back></button></header>
+      <div class="athlete-head"><span id="athlete-avatar" class="avatar lg"></span><h1 id="athlete-name" class="display"></h1></div>
+
+      <div id="exercises-label" class="display-sm section-label">POSTĘPY W ĆWICZENIACH</div>
+      <ul id="exercise-list" class="list"></ul>
+
+      <div class="display-sm section-label">TRENINGI</div>
+      <ul id="workout-list" class="list"></ul>
+      <p id="workouts-empty" class="muted center" hidden>Zakończone treningi pojawią się tutaj.</p>
+      <div class="actions">
+        <button id="delete-athlete" class="btn danger"></button>
+      </div>
+    </section>
+
+    <section id="exercise" class="screen" hidden>
+      <header class="bar"><button class="btn ghost back" data-back></button></header>
+      <div class="muted" id="exercise-athlete"></div>
+      <h1 id="exercise-name" class="display"></h1>
+      <div class="filters">
+        <select id="exercise-load" aria-label="Ciężar"></select>
+        <select id="exercise-metric" aria-label="Miara"></select>
+      </div>
+      <p id="exercise-load-hint" class="muted hint" hidden>Różne ciężary na jednym wykresie: prędkość zależy od ciężaru, więc porównuj ostrożnie.</p>
+
+      <div class="card">
+        <div id="exercise-chart-title" class="display-sm"></div>
+        <div id="exercise-chart"></div>
+      </div>
+
+      <div class="card key-data">
+        <div class="display-sm">KLUCZOWE DANE</div>
+        <div id="exercise-key" class="key-grid"></div>
+        <div id="exercise-trend" class="trend-line"></div>
+      </div>
+
+      <div class="card">
+        <div class="display-sm">TRENINGI</div>
+        <table class="reps-table history-table">
+          <thead><tr><th>Data</th><th>Serie</th><th>Max m/s</th><th id="exercise-col"></th></tr></thead>
+          <tbody id="exercise-rows"></tbody>
+        </table>
+      </div>
+
+      <div class="actions">
+        <button id="exercise-share" class="btn"></button>
+      </div>
+    </section>
+
+    <!-- ===== Ustawienia ===== -->
+    <section id="settings" class="screen" data-tab="settings" hidden>
+      <h1 class="display">Ustawienia</h1>
+
+      <div class="card">
+        <label class="field">
+          <span class="muted">Faza koncentryczna (pomiar), gdy</span>
+          <select id="direction">
+            <option value="out">Linka się wysuwa</option>
+            <option value="in">Linka się wsuwa</option>
+            <option value="auto">Automatycznie (szybsza faza)</option>
+          </select>
+          <span class="muted hint">Auto: w każdej serii za fazę koncentryczną uznaje szybszy kierunek. Przy bardzo szybkich, symetrycznych powtórzeniach może się pomylić.</span>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="display-sm">KAFELKI POD PIERŚCIENIEM <span class="muted">(maks. 3)</span></div>
+        <div id="tile-toggles" class="toggles"></div>
+      </div>
+
+      <div class="card">
+        <div class="display-sm">PROGI</div>
+        <label class="row-field">Ostrzeżenie o spadku prędkości
+          <span><input id="loss-warn" type="number" min="5" max="60" step="1" inputmode="numeric"> %</span>
+        </label>
+        <label class="row-field">Nowa seria po przerwie
+          <span><input id="set-gap" type="number" min="5" max="600" step="5" inputmode="numeric"> s</span>
+        </label>
+        <label class="row-field">Wibracja przy ostrzeżeniu <input id="vibrate" type="checkbox" class="switch"></label>
+        <label class="row-field">Dźwięk przy ostrzeżeniu <input id="beep" type="checkbox" class="switch"></label>
+      </div>
+
+      <div class="card">
+        <div class="display-sm">CZUJNIK</div>
+        <div class="row-field">Nazwa <span id="sensor-name" class="muted">–</span></div>
+        <div class="row-field">Bateria <span id="sensor-battery" class="muted">–</span></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Arkusz: zawodnik / ćwiczenie / ciężar ===== -->
+  <div id="sheet" class="sheet-backdrop" hidden>
+    <form id="sheet-form" class="sheet" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 class="display-sm">SERIA</h2>
+      <label class="field"><span class="muted">Zawodnik</span><select id="sheet-athlete"></select></label>
+      <label class="field"><span class="muted">Ćwiczenie</span><input id="sheet-exercise" list="exercise-list" maxlength="40" autocomplete="off" placeholder="Np. Przysiad"></label>
+      <datalist id="exercise-list"></datalist>
+      <div class="field">
+        <span class="muted">Ciężar [kg]</span>
+        <div class="stepper">
+          <button type="button" class="btn icon" data-step="-2.5" aria-label="Mniej o 2,5 kg"></button>
+          <input id="sheet-load" type="number" min="0" max="500" step="0.5" inputmode="decimal">
+          <button type="button" class="btn icon" data-step="2.5" aria-label="Więcej o 2,5 kg"></button>
+        </div>
+      </div>
+      <p id="sheet-note" class="muted hint"></p>
+      <div class="actions">
+        <button type="button" id="sheet-cancel" class="btn">Anuluj</button>
+        <button type="submit" class="btn primary">Zapisz</button>
+      </div>
+    </form>
+  </div>
+
+  <nav class="tabbar" aria-label="Główne">
+    <button data-tab="training"><span data-icon="training"></span>Trening</button>
+    <button data-tab="zones"><span data-icon="zone"></span>Strefy</button>
+    <button data-tab="athletes"><span data-icon="athletes"></span>Zawodnicy</button>
+    <button data-tab="settings"><span data-icon="settings"></span>Ustawienia</button>
+  </nav>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
