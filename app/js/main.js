@@ -63,7 +63,8 @@ $('open-zones').addEventListener('click', () => go('zones'));
 // ============================================================ zones
 
 const allZones = () => settings.zones ?? PRESET_ZONES;
-const activeZone = () => allZones().find((z) => z.id === settings.activeZoneId) ?? null;
+// 'custom' is the from-to range set with the two sliders in the set sheet.
+const activeZone = () => (settings.activeZoneId === 'custom' ? settings.customZone : allZones().find((z) => z.id === settings.activeZoneId)) ?? null;
 const zoneSnapshot = (z) => (z ? { id: z.id, name: z.name, min: z.min, max: z.max } : null);
 
 // ============================================================ training: setup
@@ -444,19 +445,48 @@ function openSheet() {
   $('sheet-load').value = settings.load || '';
   const midSet = session && !session.startNextSet && session.currentSet?.reps.length;
   $('sheet-note').textContent = midSet ? 'Zmiana zacznie nową serię.' : '';
-  $('sheet-zone').max = allZones().length;
-  $('sheet-zone').value = allZones().findIndex((z) => z.id === settings.activeZoneId) + 1;
+  const zone = activeZone();
+  pickedZone = zone ? { ...zone } : null;
   showSheetZone();
   $('sheet').hidden = false;
 }
 
-/** Slider position 0 is "no zone", then the zones in order. */
-const sheetZone = () => allZones()[+$('sheet-zone').value - 1] ?? null;
+// Zone chosen in the sheet: a ready one, or a custom from-to range; null = none.
+let pickedZone = null;
+
 function showSheetZone() {
-  const z = sheetZone();
+  const z = pickedZone;
   $('sheet-zone-name').textContent = z ? `${z.name} · ${formatRange(z, fmt)}` : 'Brak';
+  $('sheet-zones').innerHTML = [{ id: '', name: 'Brak' }, ...allZones()]
+    .map((c) => `<button type="button" data-pick="${esc(c.id)}" aria-pressed="${c.id === (z?.id ?? '')}">${esc(c.name)}${c.id ? `<small>${formatRange(c, fmt)}</small>` : ''}</button>`)
+    .join('');
+  const min = z?.min ?? 0;
+  const max = z?.max ?? SLIDER_MAX;
+  $('sheet-min').value = min;
+  $('sheet-max').value = max;
+  $('sheet-zone-fill').style.left = `${(min / SLIDER_MAX) * 100}%`;
+  $('sheet-zone-fill').style.right = `${100 - (max / SLIDER_MAX) * 100}%`;
 }
-$('sheet-zone').addEventListener('input', showSheetZone);
+
+$('sheet-zones').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  const zone = allZones().find((z) => z.id === b.dataset.pick);
+  pickedZone = zone ? { ...zone } : null;
+  showSheetZone();
+});
+
+for (const which of ['min', 'max']) {
+  $(`sheet-${which}`).addEventListener('input', (e) => {
+    let min = +$('sheet-min').value;
+    let max = +$('sheet-max').value;
+    // The slider being dragged stops short of the other one.
+    if (which === 'min') min = Math.min(+e.target.value, round2(max - MIN_WIDTH));
+    else max = Math.max(+e.target.value, round2(min + MIN_WIDTH));
+    pickedZone = { id: 'custom', name: 'Własny zakres', min: round2(min), max: round2(max) };
+    showSheetZone();
+  });
+}
 
 const closeSheet = () => ($('sheet').hidden = true);
 $('sheet-cancel').addEventListener('click', closeSheet);
@@ -477,8 +507,9 @@ $('sheet-form').addEventListener('submit', (e) => {
     load: Math.max(0, Math.round((+$('sheet-load').value || 0) * 2) / 2),
   };
   const changed = next.exercise !== settings.exercise || next.load !== settings.load;
-  const zoneId = sheetZone()?.id ?? null;
-  const zoneChanged = zoneId !== settings.activeZoneId;
+  const zoneId = pickedZone?.id ?? null;
+  const zoneChanged = JSON.stringify(zoneSnapshot(pickedZone)) !== JSON.stringify(zoneSnapshot(activeZone()));
+  if (zoneId === 'custom') settings.customZone = pickedZone;
   Object.assign(settings, next, { activeZoneId: zoneId });
   saveSettings(settings);
   if (zoneChanged && session && !session.startNextSet && session.currentSet) session.currentSet.zone = zoneSnapshot(activeZone());

@@ -281,6 +281,11 @@ table.reps-table { width: 100%; border-collapse: separate; border-spacing: 0 4px
 .countdown { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--bg); }
 .countdown b { font-family: var(--display); font-size: 50vw; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
 @media (min-width: 520px) { .countdown b { font-size: 260px; } }
-.zone-slider { width: 100%; min-height: 44px; accent-color: var(--accent); }
 .edit-sheet { max-height: 85dvh; overflow-y: auto; }
 .edit-set { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; border: none; padding: 0; margin: 0 0 10px; min-width: 0; }
+.zone-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.zone-chips button { font: inherit; font-size: 14px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; min-height: 48px; padding: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+.zone-chips small { color: var(--muted); font-size: 11px; }
+.zone-chips button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sheet { max-height: 92dvh; overflow-y: auto; }
+.sheet .dual-range { flex: none; }

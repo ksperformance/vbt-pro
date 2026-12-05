@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS = {
   beep: false,
   countdownSeconds: 5,
   activeZoneId: null,
+  customZone: null, // {id: 'custom', name, min, max}
   zones: null, // [{id, name, description, min, max, icon}]; null = PRESET_ZONES
   athleteId: null,
   exercise: '',
