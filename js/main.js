@@ -70,6 +70,9 @@ const zoneSnapshot = (z) => (z ? { id: z.id, name: z.name, min: z.min, max: z.ma
 
 renderers.setup = () => {
   renderAthletePickers();
+  $('resume').hidden = $('disconnect').hidden = !sensor;
+  $('connect').hidden = !!sensor || !bluetoothAvailable();
+  $('demo').hidden = !!sensor;
   $('setup-exercise').textContent = settings.exercise || '–';
   $('setup-load').textContent = settings.load ? `${fmt(settings.load, settings.load % 1 ? 1 : 0)} kg` : '–';
   $('setup-zone').textContent = activeZone()?.name ?? 'Brak';
@@ -77,9 +80,7 @@ renderers.setup = () => {
 
 $('setup-card').addEventListener('click', openSheet);
 
-async function start(source) {
-  $('connect-error').hidden = true;
-  sensor = source;
+function newSession() {
   session = new Session({
     setGapSeconds: settings.setGapSeconds,
     direction: settings.direction,
@@ -90,9 +91,36 @@ async function start(source) {
       zone: zoneSnapshot(activeZone()),
     }),
   });
-  detector = new RepDetector(onPhase);
   measuringSince = null;
+}
+
+function openLive() {
+  stacks.training = ['live'];
+  switchTab('training');
+  keepScreenOn();
+}
+
+// The sensor stays connected between workouts; only the workout is new.
+$('resume').addEventListener('click', () => {
+  newSession();
+  openLive();
+});
+
+$('disconnect').addEventListener('click', async () => {
+  await sensor?.disconnect();
+  sensor = null;
   battery = null;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  renderSensorInfo();
+  renderers.setup();
+});
+
+async function start(source) {
+  $('connect-error').hidden = true;
+  sensor = source;
+  newSession();
+  detector = new RepDetector(onPhase);
   sensor.addEventListener('state', renderConnection);
   sensor.addEventListener('battery', (e) => {
     battery = e.detail;
@@ -111,9 +139,7 @@ async function start(source) {
     }
     return;
   }
-  stacks.training = ['live'];
-  switchTab('training');
-  keepScreenOn();
+  openLive();
 }
 
 $('connect').addEventListener('click', () => start(new BleSensor()));
@@ -388,11 +414,7 @@ $('finish').addEventListener('click', async () => {
   session.closeSet();
   measuringSince = null;
   const sets = session.sets.filter((s) => s.reps.length);
-  await sensor?.disconnect();
-  sensor = null;
   session = null;
-  wakeLock?.release().catch(() => {});
-  wakeLock = null;
   stacks.training = ['setup'];
 
   // One workout per athlete: a coach can alternate athletes within one session.
@@ -422,8 +444,19 @@ function openSheet() {
   $('sheet-load').value = settings.load || '';
   const midSet = session && !session.startNextSet && session.currentSet?.reps.length;
   $('sheet-note').textContent = midSet ? 'Zmiana zacznie nową serię.' : '';
+  $('sheet-zone').max = allZones().length;
+  $('sheet-zone').value = allZones().findIndex((z) => z.id === settings.activeZoneId) + 1;
+  showSheetZone();
   $('sheet').hidden = false;
 }
+
+/** Slider position 0 is "no zone", then the zones in order. */
+const sheetZone = () => allZones()[+$('sheet-zone').value - 1] ?? null;
+function showSheetZone() {
+  const z = sheetZone();
+  $('sheet-zone-name').textContent = z ? `${z.name} · ${formatRange(z, fmt)}` : 'Brak';
+}
+$('sheet-zone').addEventListener('input', showSheetZone);
 
 const closeSheet = () => ($('sheet').hidden = true);
 $('sheet-cancel').addEventListener('click', closeSheet);
@@ -444,8 +477,11 @@ $('sheet-form').addEventListener('submit', (e) => {
     load: Math.max(0, Math.round((+$('sheet-load').value || 0) * 2) / 2),
   };
   const changed = next.exercise !== settings.exercise || next.load !== settings.load;
-  Object.assign(settings, next);
+  const zoneId = sheetZone()?.id ?? null;
+  const zoneChanged = zoneId !== settings.activeZoneId;
+  Object.assign(settings, next, { activeZoneId: zoneId });
   saveSettings(settings);
+  if (zoneChanged && session && !session.startNextSet && session.currentSet) session.currentSet.zone = zoneSnapshot(activeZone());
   closeSheet();
   // A new load or exercise is a new set.
   if (changed && session && !session.startNextSet && session.currentSet?.reps.length) showAccepted(session.newSet());
@@ -514,6 +550,57 @@ function renderApprove(workout) {
     status.classList.toggle('approved', !!workout.approved);
   }
 }
+
+// ---- edit a saved workout: athlete, and exercise and load of each set
+
+$('edit-workout').innerHTML = `${icon('edit')} Edytuj trening`;
+const closeEdit = () => ($('edit-sheet').hidden = true);
+
+$('edit-workout').addEventListener('click', () => {
+  const workout = getWorkout(summaryId);
+  $('edit-athlete').innerHTML = [
+    `<option value="">Bez zawodnika</option>`,
+    ...loadAthletes().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`),
+    `<option value="__new">+ Nowy zawodnik…</option>`,
+  ].join('');
+  $('edit-athlete').value = workout.athleteId ?? '';
+  const used = loadHistory().flatMap((w) => w.sets.map((s) => s.exercise)).filter(Boolean);
+  $('edit-exercises').innerHTML = [...new Set([...used, ...EXERCISES])].map((e) => `<option value="${esc(e)}">`).join('');
+  $('edit-sets').innerHTML = workout.sets
+    .map((s) => `<fieldset class="edit-set"><legend class="muted">Seria ${s.number} · ${s.reps.length} powt.</legend>
+      <input name="exercise" list="edit-exercises" maxlength="40" autocomplete="off" placeholder="Ćwiczenie" aria-label="Ćwiczenie, seria ${s.number}" value="${esc(s.exercise ?? '')}">
+      <input name="load" type="number" min="0" max="500" step="0.5" inputmode="decimal" placeholder="kg" aria-label="Ciężar w kg, seria ${s.number}" value="${s.load || ''}">
+    </fieldset>`)
+    .join('');
+  $('edit-sheet').hidden = false;
+});
+
+$('edit-athlete').addEventListener('change', (e) => {
+  if (e.target.value !== '__new') return;
+  const name = prompt('Imię i nazwisko zawodnika')?.trim();
+  if (!name) {
+    e.target.value = getWorkout(summaryId).athleteId ?? '';
+    return;
+  }
+  const athlete = addAthlete(name);
+  e.target.add(new Option(athlete.name, athlete.id));
+  e.target.value = athlete.id;
+});
+
+$('edit-cancel').addEventListener('click', closeEdit);
+
+$('edit-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const rows = $('edit-sets').querySelectorAll('.edit-set');
+  const sets = getWorkout(summaryId).sets.map((s, i) => ({
+    ...s,
+    exercise: rows[i].querySelector('[name="exercise"]').value.trim(),
+    load: Math.max(0, +rows[i].querySelector('[name="load"]').value || 0),
+  }));
+  updateWorkout(summaryId, { athleteId: $('edit-athlete').value || null, sets });
+  closeEdit();
+  renderers.summary();
+});
 
 $('summary-comment').addEventListener('change', (e) => updateWorkout(summaryId, { comment: e.target.value.trim() }));
 
@@ -910,6 +997,24 @@ $('settings').addEventListener('change', (e) => {
 });
 
 const clamp = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+
+// ============================================================ system back button
+// Leaving the page drops the Bluetooth connection, so "back" navigates inside the app.
+
+const atHome = () => currentTab === 'home';
+function guardBack() {
+  if ((!atHome() || sensor) && !history.state?.guard) history.pushState({ guard: true }, '');
+}
+// Added on taps: Chrome ignores history entries created without one.
+document.addEventListener('click', guardBack);
+window.addEventListener('popstate', () => {
+  if (!$('countdown').hidden) cancelCountdown();
+  else if (!$('sheet').hidden) closeSheet();
+  else if (!$('edit-sheet').hidden) closeEdit();
+  else if (stacks[currentTab].length > 1) back();
+  else switchTab('home');
+  guardBack();
+});
 
 // ============================================================ startup
 
