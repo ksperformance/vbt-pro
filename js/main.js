@@ -90,6 +90,8 @@ function newSession() {
       exercise: settings.exercise,
       load: settings.load,
       zone: zoneSnapshot(activeZone()),
+      targetReps: settings.repsOn ? settings.repsTarget : null,
+      lossLimit: settings.lossOn ? settings.lossWarnPercent : null,
     }),
   });
   measuringSince = null;
@@ -188,11 +190,17 @@ function showAccepted(accepted) {
     const best = Math.max(...set.reps.map((r) => r.meanVelocity));
     rep.velocityLoss = velocityLoss(best, rep.meanVelocity);
   }
-  if (isWarn(accepted[accepted.length - 1].rep)) warn();
+  const last = accepted[accepted.length - 1];
+  if (isWarn(last.rep)) warn();
+  // Planned number of reps reached.
+  if (accepted.some(({ set }) => set.targetReps && set.reps.length === set.targetReps)) {
+    tone(1320, 0.5);
+    if (settings.vibrate) navigator.vibrate?.([200, 100, 200]);
+  }
   if (!$('live').hidden) renderLive({ flash: true });
 }
 
-const isWarn = (rep) => rep.velocityLoss * 100 >= settings.lossWarnPercent;
+const isWarn = (rep) => settings.lossOn && rep.velocityLoss * 100 >= settings.lossWarnPercent;
 
 let audio = null;
 function warn() {
@@ -231,7 +239,9 @@ function renderLive({ flash = false } = {}) {
   $('live-who').textContent = `Ćwiczenie i ciężar: ${loadText(set ? set.load : settings.load)}`;
   renderControls();
   $('live-exercise').textContent = (set ? set.exercise : settings.exercise) || 'Trening';
-  $('live-progress').textContent = `Seria ${setNumber} | Powt. ${reps.length}`;
+  const target = set ? set.targetReps : settings.repsOn ? settings.repsTarget : null;
+  const limit = set ? set.lossLimit : settings.lossOn ? settings.lossWarnPercent : null;
+  $('live-progress').textContent = `Seria ${setNumber} | Powt. ${reps.length}${target ? ` / ${target}` : ''}${limit ? ` | Limit spadku ${limit}%` : ''}`;
 
   // ---- ring
   const metric = settings.ringMetric;
@@ -310,6 +320,7 @@ $('live-who').addEventListener('click', openSheet);
 
 let measuringSince = null; // seconds (performance clock); null = not measuring
 let countdownTimer = null;
+let setsAtStart = 0;
 
 function renderControls() {
   const measuring = measuringSince !== null;
@@ -351,6 +362,7 @@ $('start-set').addEventListener('click', () => {
     if (left <= 0) {
       cancelCountdown();
       session.newSet();
+      setsAtStart = session.sets.length;
       measuringSince = performance.now() / 1000;
       tone(1320, 0.5);
       if (settings.vibrate) navigator.vibrate?.(400);
@@ -372,7 +384,30 @@ $('save-set').addEventListener('click', () => {
   showAccepted(session.newSet());
   measuringSince = null;
   renderLive();
+  showSetDone(session.sets.slice(setsAtStart));
 });
+
+function showSetDone(sets) {
+  $('set-done-body').innerHTML = sets.length
+    ? sets.map((set) => {
+        const s = setSummary(set);
+        const line = (label, value) => `<div class="summary-line"><span class="muted">${label}</span><span class="num">${value}</span></div>`;
+        const over = set.lossLimit && s.velocityLoss * 100 >= set.lossLimit;
+        return `<div class="done-set">
+          <div class="display-sm">Seria ${set.number} zapisana</div>
+          ${line('Powtórzenia', `${s.reps}${set.targetReps ? ` / ${set.targetReps}` : ''}`)}
+          ${line('Prędkość średnia', `${fmt(s.avgMean, 2)} m/s`)}
+          ${line('Najszybsze powtórzenie', `${fmt(s.bestMean, 2)} m/s`)}
+          ${line('Prędkość max', `${fmt(s.peak, 2)} m/s`)}
+          ${set.load ? line('Moc średnia', `${fmt(meanPower({ meanVelocity: s.avgMean }, set.load), 0)} W`) : ''}
+          ${set.lossLimit ? line(`Spadek prędkości (limit ${set.lossLimit}%)`, `<span class="${over ? 'over' : ''}">${fmt(Math.max(0, s.velocityLoss) * 100, 0)}%</span>`) : ''}
+        </div>`;
+      }).join('')
+    : '<p class="center">Nie zarejestrowano żadnego powtórzenia.</p>';
+  $('set-done').hidden = false;
+}
+const closeSetDone = () => ($('set-done').hidden = true);
+$('set-done-close').addEventListener('click', closeSetDone);
 
 $('delay').addEventListener('click', (e) => {
   const b = e.target.closest('[data-delay]');
@@ -445,6 +480,11 @@ function openSheet() {
   $('sheet-load').value = settings.load || '';
   const midSet = session && !session.startNextSet && session.currentSet?.reps.length;
   $('sheet-note').textContent = midSet ? 'Zmiana zacznie nową serię.' : '';
+  $('sheet-reps-on').checked = settings.repsOn;
+  $('sheet-reps').value = settings.repsTarget;
+  $('sheet-loss-on').checked = settings.lossOn;
+  $('sheet-loss').value = settings.lossWarnPercent;
+  showTargets();
   const zone = activeZone();
   pickedZone = zone ? { ...zone } : null;
   showSheetZone();
@@ -492,12 +532,40 @@ const closeSheet = () => ($('sheet').hidden = true);
 $('sheet-cancel').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', (e) => e.target === $('sheet') && closeSheet());
 
+function showTargets() {
+  $('sheet-reps-row').hidden = !$('sheet-reps-on').checked;
+  $('sheet-loss-row').hidden = !$('sheet-loss-on').checked;
+}
+$('sheet-reps-on').addEventListener('change', showTargets);
+$('sheet-loss-on').addEventListener('change', showTargets);
+
+// A tap changes the value by one step; holding repeats, and for the load speeds up to 10 kg jumps.
 document.querySelectorAll('[data-step]').forEach((b) => {
-  b.innerHTML = icon(+b.dataset.step > 0 ? 'plus' : 'minus');
-  b.addEventListener('click', () => {
-    const v = Math.max(0, (+$('sheet-load').value || 0) + +b.dataset.step);
-    $('sheet-load').value = v;
+  const input = $(b.dataset.for);
+  const step = +b.dataset.step;
+  b.innerHTML = icon(step > 0 ? 'plus' : 'minus');
+  const bump = (by) => {
+    const v = (+input.value || 0) + by;
+    input.value = Math.min(+input.max, Math.max(+input.min, v));
+  };
+  let timer = null;
+  const stop = () => clearTimeout(timer);
+  b.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    stop();
+    bump(step);
+    let count = 0;
+    const repeat = () => {
+      const fast = input.id === 'sheet-load' && ++count > 6;
+      bump(fast ? Math.sign(step) * 10 : step);
+      timer = setTimeout(repeat, fast ? 180 : 140);
+    };
+    timer = setTimeout(repeat, 450);
   });
+  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(type, stop);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Keyboard activation has no pointer events.
+  b.addEventListener('click', (e) => e.detail === 0 && bump(step));
 });
 
 $('sheet-form').addEventListener('submit', (e) => {
@@ -507,6 +575,17 @@ $('sheet-form').addEventListener('submit', (e) => {
     load: Math.max(0, Math.round((+$('sheet-load').value || 0) * 2) / 2),
   };
   const changed = next.exercise !== settings.exercise || next.load !== settings.load;
+  const targets = {
+    repsOn: $('sheet-reps-on').checked,
+    repsTarget: Math.round(clamp(+$('sheet-reps').value || 5, 1, 100, 5)),
+    lossOn: $('sheet-loss-on').checked,
+    lossWarnPercent: clamp(+$('sheet-loss').value || 20, 5, 60, 20),
+  };
+  Object.assign(settings, targets);
+  if (session && !session.startNextSet && session.currentSet) {
+    session.currentSet.targetReps = targets.repsOn ? targets.repsTarget : null;
+    session.currentSet.lossLimit = targets.lossOn ? targets.lossWarnPercent : null;
+  }
   const zoneId = pickedZone?.id ?? null;
   const zoneChanged = JSON.stringify(zoneSnapshot(pickedZone)) !== JSON.stringify(zoneSnapshot(activeZone()));
   if (zoneId === 'custom') settings.customZone = pickedZone;
@@ -584,7 +663,7 @@ function renderApprove(workout) {
 
 // ---- edit a saved workout: athlete, and exercise and load of each set
 
-$('edit-workout').innerHTML = `${icon('edit')} Edytuj trening`;
+$('edit-workout').innerHTML = icon('edit');
 const closeEdit = () => ($('edit-sheet').hidden = true);
 
 $('edit-workout').addEventListener('click', () => {
@@ -1041,6 +1120,7 @@ document.addEventListener('click', guardBack);
 window.addEventListener('popstate', () => {
   if (!$('countdown').hidden) cancelCountdown();
   else if (!$('sheet').hidden) closeSheet();
+  else if (!$('set-done').hidden) closeSetDone();
   else if (!$('edit-sheet').hidden) closeEdit();
   else if (stacks[currentTab].length > 1) back();
   else switchTab('home');

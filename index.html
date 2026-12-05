@@ -102,10 +102,9 @@
 
     <!-- ===== Podsumowanie treningu ===== -->
     <section id="summary" class="screen" hidden>
-      <header class="bar"><button class="btn ghost back" data-back></button></header>
+      <header class="bar spread"><button class="btn ghost back" data-back></button><button id="edit-workout" class="btn round" aria-label="Edytuj trening"></button></header>
       <h1 id="summary-title" class="display"></h1>
       <p id="summary-date" class="muted"></p>
-      <button id="edit-workout" class="btn outline"></button>
       <div id="summary-intel" class="card"></div>
       <div id="summary-sets"></div>
       <div class="card">
@@ -281,9 +280,25 @@
       <div class="field">
         <span class="muted">Ciężar [kg]</span>
         <div class="stepper">
-          <button type="button" class="btn icon" data-step="-2.5" aria-label="Mniej o 2,5 kg"></button>
+          <button type="button" class="btn icon" data-step="-2.5" data-for="sheet-load" aria-label="Mniej o 2,5 kg"></button>
           <input id="sheet-load" type="number" min="0" max="500" step="0.5" inputmode="decimal">
-          <button type="button" class="btn icon" data-step="2.5" aria-label="Więcej o 2,5 kg"></button>
+          <button type="button" class="btn icon" data-step="2.5" data-for="sheet-load" aria-label="Więcej o 2,5 kg"></button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="check"><input id="sheet-reps-on" type="checkbox"> Liczba powtórzeń</label>
+        <div id="sheet-reps-row" class="stepper" hidden>
+          <button type="button" class="btn icon" data-step="-1" data-for="sheet-reps" aria-label="Liczba powtórzeń: mniej"></button>
+          <input id="sheet-reps" type="number" min="1" max="100" step="1" inputmode="numeric" aria-label="Liczba powtórzeń">
+          <button type="button" class="btn icon" data-step="1" data-for="sheet-reps" aria-label="Liczba powtórzeń: więcej"></button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="check"><input id="sheet-loss-on" type="checkbox"> Spadek prędkości (%)</label>
+        <div id="sheet-loss-row" class="stepper" hidden>
+          <button type="button" class="btn icon" data-step="-5" data-for="sheet-loss" aria-label="Spadek prędkości w procentach: mniej"></button>
+          <input id="sheet-loss" type="number" min="5" max="60" step="1" inputmode="numeric" aria-label="Spadek prędkości w procentach">
+          <button type="button" class="btn icon" data-step="5" data-for="sheet-loss" aria-label="Spadek prędkości w procentach: więcej"></button>
         </div>
       </div>
       <p id="sheet-note" class="muted hint"></p>
@@ -305,6 +320,13 @@
         <button type="submit" class="btn primary">Zapisz zmiany</button>
       </div>
     </form>
+  </div>
+
+  <div id="set-done" class="sheet-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-label="Podsumowanie serii">
+      <div id="set-done-body"></div>
+      <button type="button" id="set-done-close" class="btn primary">OK</button>
+    </div>
   </div>
 
   <div id="countdown" class="countdown" role="alert" hidden>
