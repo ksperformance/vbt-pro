@@ -22,9 +22,9 @@ let wakeLock = null;
 // ============================================================ navigation
 // Each tab keeps its own stack of screens, so switching tabs mid-workout and back lands where you were.
 
-const TAB_ROOTS = { training: 'setup', zones: 'zones', athletes: 'athletes', settings: 'settings' };
+const TAB_ROOTS = { home: 'home', training: 'setup', zones: 'zones', athletes: 'athletes', settings: 'settings' };
 const stacks = Object.fromEntries(Object.entries(TAB_ROOTS).map(([tab, root]) => [tab, [root]]));
-let currentTab = 'training';
+let currentTab = 'home';
 const renderers = {};
 
 function showScreen(name) {
@@ -45,17 +45,20 @@ function back() {
 }
 
 function switchTab(tab) {
+  cancelCountdown();
   currentTab = tab;
-  document.querySelectorAll('.tabbar button').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
   showScreen(stacks[tab][stacks[tab].length - 1]);
 }
 
-document.querySelectorAll('[data-back]').forEach((b) => {
-  b.innerHTML = `${icon('back')} Wróć`;
-  b.addEventListener('click', back);
+document.querySelectorAll('[data-back], [data-home]').forEach((b) => {
+  b.innerHTML = `${icon('back')} ${b.hasAttribute('data-home') ? 'Ekran główny' : 'Wróć'}`;
+  b.addEventListener('click', b.hasAttribute('data-home') ? () => switchTab('home') : back);
 });
-document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-document.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = icon(el.dataset.icon, 22)));
+document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.go)));
+document.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = icon(el.dataset.icon, 34)));
+$('open-settings').innerHTML = icon('settings', 24);
+$('open-settings').addEventListener('click', () => switchTab('settings'));
+$('open-zones').addEventListener('click', () => go('zones'));
 
 // ============================================================ zones
 
@@ -66,7 +69,7 @@ const zoneSnapshot = (z) => (z ? { id: z.id, name: z.name, min: z.min, max: z.ma
 // ============================================================ training: setup
 
 renderers.setup = () => {
-  $('setup-athlete').textContent = athleteName(settings.athleteId) ?? 'Bez zawodnika';
+  renderAthletePickers();
   $('setup-exercise').textContent = settings.exercise || '–';
   $('setup-load').textContent = settings.load ? `${fmt(settings.load, settings.load % 1 ? 1 : 0)} kg` : '–';
   $('setup-zone').textContent = activeZone()?.name ?? 'Brak';
@@ -88,6 +91,7 @@ async function start(source) {
     }),
   });
   detector = new RepDetector(onPhase);
+  measuringSince = null;
   battery = null;
   sensor.addEventListener('state', renderConnection);
   sensor.addEventListener('battery', (e) => {
@@ -108,7 +112,6 @@ async function start(source) {
     return;
   }
   stacks.training = ['live'];
-  document.querySelector('.tabbar [data-tab="training"] span').classList.add('live-dot');
   switchTab('training');
   keepScreenOn();
 }
@@ -147,6 +150,8 @@ document.addEventListener('visibilitychange', () => {
 function onPhase(phase) {
   // Sets are split on wall-clock gaps, so time spent disconnected still counts as rest.
   phase.startTime = performance.now() / 1000 - phase.duration;
+  // Only movement started after the countdown counts; unracking and setting up are ignored.
+  if (measuringSince === null || phase.startTime < measuringSince) return;
   showAccepted(session.addPhase(phase));
 }
 
@@ -195,8 +200,9 @@ function renderLive({ flash = false } = {}) {
   const zone = set ? set.zone : zoneSnapshot(activeZone());
   const setNumber = set ? set.number : session.sets.length + 1;
 
-  const who = athleteName(set ? set.athleteId : settings.athleteId);
-  $('live-who').innerHTML = `${who ? `Zawodnik: <b>${esc(who)}</b><br>` : ''}Ciężar: <b>${loadText(set ? set.load : settings.load)}</b>`;
+  renderAthletePickers();
+  $('live-who').textContent = `Ćwiczenie i ciężar: ${loadText(set ? set.load : settings.load)}`;
+  renderControls();
   $('live-exercise').textContent = (set ? set.exercise : settings.exercise) || 'Trening';
   $('live-progress').textContent = `Seria ${setNumber} | Powt. ${reps.length}`;
 
@@ -256,6 +262,7 @@ function renderLive({ flash = false } = {}) {
   $('set-max').textContent = `MAX: ${max === null ? '–' : fmt(max, 2)} m/s`;
   $('reps').innerHTML = repRows(reps, zone);
   $('waiting').hidden = reps.length > 0;
+  $('waiting').textContent = measuringSince === null ? 'Naciśnij Start, żeby mierzyć.' : 'Czekam na pierwsze powtórzenie…';
   $('reps-wrap').scrollTop = $('reps-wrap').scrollHeight;
 }
 renderers.live = () => renderLive();
@@ -272,21 +279,120 @@ function repRows(reps, zone) {
 
 $('live-who').addEventListener('click', openSheet);
 
-$('new-set').addEventListener('click', () => {
+// ---- start with countdown, save the set
+
+let measuringSince = null; // seconds (performance clock); null = not measuring
+let countdownTimer = null;
+
+function renderControls() {
+  const measuring = measuringSince !== null;
+  $('start-set').hidden = measuring;
+  $('save-set').hidden = !measuring;
+  $('delay-row').hidden = measuring;
+  $('finish').disabled = measuring;
+  $('live-who').disabled = measuring;
+  document.querySelectorAll('#live .athlete-pick').forEach((el) => (el.disabled = measuring));
+  document.querySelectorAll('[data-delay]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.delay === settings.countdownSeconds));
+}
+
+function tone(frequency, seconds) {
+  if (!audio) return;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.frequency.value = frequency;
+  gain.gain.setValueAtTime(0.3, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + seconds);
+  osc.connect(gain).connect(audio.destination);
+  osc.start();
+  osc.stop(audio.currentTime + seconds);
+}
+
+function cancelCountdown() {
+  clearInterval(countdownTimer);
+  countdownTimer = null;
+  $('countdown').hidden = true;
+}
+
+$('start-set').addEventListener('click', () => {
+  // Created on a tap, otherwise the browser keeps it muted.
+  audio ??= new AudioContext();
+  audio.resume();
+  const end = performance.now() + settings.countdownSeconds * 1000;
+  let shown = null;
+  const tick = () => {
+    const left = Math.ceil((end - performance.now()) / 1000);
+    if (left <= 0) {
+      cancelCountdown();
+      session.newSet();
+      measuringSince = performance.now() / 1000;
+      tone(1320, 0.5);
+      if (settings.vibrate) navigator.vibrate?.(400);
+      renderLive();
+    } else if (left !== shown) {
+      shown = left;
+      $('countdown-value').textContent = left;
+      tone(660, 0.15);
+    }
+  };
+  $('countdown').hidden = false;
+  tick();
+  countdownTimer = setInterval(tick, 100);
+});
+
+$('countdown-cancel').addEventListener('click', cancelCountdown);
+
+$('save-set').addEventListener('click', () => {
   showAccepted(session.newSet());
+  measuringSince = null;
   renderLive();
 });
+
+$('delay').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-delay]');
+  if (!b) return;
+  settings.countdownSeconds = +b.dataset.delay;
+  saveSettings(settings);
+  renderControls();
+});
+
+// ---- athlete picker at the top of the training screens
+
+function renderAthletePickers() {
+  const options = [
+    `<option value="">Bez zawodnika</option>`,
+    ...loadAthletes().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`),
+    `<option value="__new">+ Nowy zawodnik…</option>`,
+  ].join('');
+  document.querySelectorAll('.athlete-pick').forEach((el) => {
+    el.innerHTML = options;
+    el.value = settings.athleteId ?? '';
+  });
+}
+
+document.querySelectorAll('.athlete-pick').forEach((el) => el.addEventListener('change', () => {
+  let id = el.value || null;
+  if (id === '__new') {
+    const name = prompt('Imię i nazwisko zawodnika')?.trim();
+    id = name ? addAthlete(name).id : settings.athleteId;
+  }
+  if (id !== settings.athleteId) {
+    settings.athleteId = id;
+    saveSettings(settings);
+    if (session) showAccepted(session.newSet());
+  }
+  renderers[stacks[currentTab][stacks[currentTab].length - 1]]?.();
+}));
 
 $('finish').addEventListener('click', async () => {
   if (session.sets.some((s) => s.reps.length) && !confirm('Zakończyć trening i zapisać wyniki?')) return;
   session.closeSet();
+  measuringSince = null;
   const sets = session.sets.filter((s) => s.reps.length);
   await sensor?.disconnect();
   sensor = null;
   session = null;
   wakeLock?.release().catch(() => {});
   wakeLock = null;
-  document.querySelector('.tabbar [data-tab="training"] span').classList.remove('live-dot');
   stacks.training = ['setup'];
 
   // One workout per athlete: a coach can alternate athletes within one session.
@@ -310,13 +416,6 @@ $('finish').addEventListener('click', async () => {
 // ============================================================ set sheet (athlete / exercise / load)
 
 function openSheet() {
-  const athletes = loadAthletes();
-  $('sheet-athlete').innerHTML = [
-    `<option value="">Bez zawodnika</option>`,
-    ...athletes.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`),
-    `<option value="__new">+ Nowy zawodnik…</option>`,
-  ].join('');
-  $('sheet-athlete').value = settings.athleteId ?? '';
   const used = loadHistory().flatMap((w) => w.sets.map((s) => s.exercise)).filter(Boolean);
   $('exercise-list').innerHTML = [...new Set([...used, ...EXERCISES])].map((e) => `<option value="${esc(e)}">`).join('');
   $('sheet-exercise').value = settings.exercise;
@@ -330,18 +429,6 @@ const closeSheet = () => ($('sheet').hidden = true);
 $('sheet-cancel').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', (e) => e.target === $('sheet') && closeSheet());
 
-$('sheet-athlete').addEventListener('change', (e) => {
-  if (e.target.value !== '__new') return;
-  const name = prompt('Imię i nazwisko zawodnika')?.trim();
-  if (!name) {
-    e.target.value = settings.athleteId ?? '';
-    return;
-  }
-  const athlete = addAthlete(name);
-  e.target.insertAdjacentHTML('beforeend', `<option value="${esc(athlete.id)}">${esc(athlete.name)}</option>`);
-  e.target.value = athlete.id;
-});
-
 document.querySelectorAll('[data-step]').forEach((b) => {
   b.innerHTML = icon(+b.dataset.step > 0 ? 'plus' : 'minus');
   b.addEventListener('click', () => {
@@ -353,11 +440,10 @@ document.querySelectorAll('[data-step]').forEach((b) => {
 $('sheet-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const next = {
-    athleteId: $('sheet-athlete').value || null,
     exercise: $('sheet-exercise').value.trim(),
     load: Math.max(0, Math.round((+$('sheet-load').value || 0) * 2) / 2),
   };
-  const changed = next.athleteId !== settings.athleteId || next.exercise !== settings.exercise || next.load !== settings.load;
+  const changed = next.exercise !== settings.exercise || next.load !== settings.load;
   Object.assign(settings, next);
   saveSettings(settings);
   closeSheet();
@@ -832,6 +918,6 @@ if (!bluetoothAvailable()) {
   $('connect').hidden = true;
 }
 
-switchTab('training');
+switchTab('home');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

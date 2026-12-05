@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS = {
   setGapSeconds: 30,
   vibrate: true,
   beep: false,
+  countdownSeconds: 5,
   activeZoneId: null,
   zones: null, // [{id, name, description, min, max, icon}]; null = PRESET_ZONES
   athleteId: null,
