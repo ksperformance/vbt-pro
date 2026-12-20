@@ -934,12 +934,7 @@ renderers.athlete = () => {
   };
   $('workout-pick').innerHTML = `<option value="">Wybierz trening (${workouts.length})</option>`
     + workouts.map((w) => `<option value="${esc(w.id)}">${esc(label(w))}${w.approved ? ' ✓' : ''}</option>`).join('');
-  $('workout-list').innerHTML = workouts.slice(0, 5)
-    .map((w) => {
-      const t = workoutTotals(w);
-      return `<li><button data-workout="${esc(w.id)}"><span class="status-dot ${w.approved ? 'approved' : ''}" title="${w.approved ? 'Zatwierdzony' : 'Niezatwierdzony'}"></span><span class="grow"><div class="title">${formatDate(w.date, { day: 'numeric', month: 'short', year: 'numeric' })}</div><div class="meta">${esc([t.exercises.join(', '), `${t.sets} ${plural(t.sets, 'seria', 'serie', 'serii')} · ${t.reps} powt.`].filter(Boolean).join(' · '))}</div></span>${icon('chevron')}</button></li>`;
-    })
-    .join('');
+  $('exercise-share').hidden = !shownExercise;
 
   const isAthlete = shownAthleteId !== null;
   const text = `${icon('trash')} ${isAthlete ? 'Usuń zawodnika' : 'Usuń te treningi'}`;
@@ -994,7 +989,6 @@ function openWorkout(e) {
   go('summary');
 }
 
-$('workout-list').addEventListener('click', openWorkout);
 
 // ============================================================ progress of one exercise
 
