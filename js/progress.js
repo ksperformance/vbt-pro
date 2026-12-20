@@ -141,3 +141,23 @@ export function workoutMinutes(workout) {
   if (!starts.length) return null;
   return Math.max(1, Math.round((Date.parse(workout.date) - Math.min(...starts)) / 60000));
 }
+
+/**
+ * Load-velocity profile: for each load, the fastest rep (mean velocity) from the latest workout at that load,
+ * with a least-squares line once there are two or more loads. Velocity falls about linearly as load rises
+ * (González-Badillo & Sánchez-Medina 2010), so the slope shows how fast the athlete loses speed per kg.
+ * @returns {{points: Array<{x: number, y: number, date: string}>, fit: {intercept: number, slope: number} | null}}
+ */
+export function loadVelocityProfile(workouts, exercise) {
+  const points = exerciseLoads(workouts, exercise).map((load) => {
+    const sessions = exerciseSessions(workouts, exercise, load);
+    const last = sessions[sessions.length - 1];
+    return { x: load, y: last.best, date: last.date };
+  });
+  if (points.length < 2) return { points, fit: null };
+  const n = points.length;
+  const mx = points.reduce((a, p) => a + p.x, 0) / n;
+  const my = points.reduce((a, p) => a + p.y, 0) / n;
+  const slope = points.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0) / points.reduce((a, p) => a + (p.x - mx) ** 2, 0);
+  return { points, fit: { slope, intercept: my - slope * mx } };
+}
