@@ -7,11 +7,11 @@ import {
 } from './history.js';
 import { PRESET_ZONES, SLIDER_MAX, zoneStatus, ringFraction, percentInZone, formatRange } from './zones.js';
 import {
-  PROGRESS_METRICS, TREND_LABELS, exerciseSessions, exerciseLoads, mainLoad, trend, exerciseOverview,
+  PROGRESS_METRICS, TREND_LABELS, loadVelocityProfile, exerciseSessions, exerciseLoads, mainLoad, trend, exerciseOverview,
   workoutByExercise, workoutMinutes,
 } from './progress.js';
 import { initSync, signIn, signOutUser, syncNow, onSyncState, state as syncState } from './sync.js';
-import { $, esc, icon, initials, formatDate, ring, barChart, lineChart, sparkline } from './ui.js';
+import { $, esc, icon, initials, formatDate, ring, barChart, lineChart, sparkline, colChart, lvChart } from './ui.js';
 
 let settings = loadSettings();
 let sensor = null;
@@ -902,6 +902,7 @@ $('athlete-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-athlete]');
   if (!b) return;
   shownAthleteId = b.dataset.athlete || null;
+  shownExercise = null;
   go('athlete');
 });
 
@@ -910,37 +911,57 @@ renderers.athlete = () => {
   $('athlete-avatar').textContent = initials(name);
   $('athlete-name').textContent = name;
   const workouts = workoutsOf(shownAthleteId);
+  $('athlete-empty').hidden = workouts.length > 0;
+  $('athlete-body').hidden = !workouts.length;
 
-  // One row per exercise: trend at its main load, so different weights are not mixed.
+  // Exercise picker: every exercise ever done, most recently trained first.
   const overview = exerciseOverview(workouts);
-  $('exercises-label').hidden = overview.length === 0;
-  $('exercise-list').innerHTML = overview
-    .map((o) => {
-      const t = o.trend;
-      const label = t.status ? TREND_LABELS[t.status] : null;
-      const meta = [o.load ? `przy ${loadText(o.load)}` : 'bez podanego ciężaru', `${o.totalSessions} ${plural(o.totalSessions, 'trening', 'treningi', 'treningów')}`].join(' · ');
-      return `<li><button data-exercise="${esc(o.exercise)}">
-        <span class="grow"><div class="title">${esc(o.exercise)}</div><div class="meta">${meta}</div></span>
-        ${o.sessions.length > 1 ? sparkline(o.sessions.map((s) => s.best)) : ''}
-        <span class="side"><span class="num">${fmt(t.last, 2)}</span>${label ? `<span class="badge ${label.className}">${changeText(t)}</span>` : '<span class="badge">1 trening</span>'}</span>
-      </button></li>`;
-    })
-    .join('');
+  if (!overview.some((o) => o.exercise === shownExercise)) {
+    shownExercise = overview[0]?.exercise ?? null;
+    exerciseLoad = undefined;
+  }
+  $('exercise-pick').innerHTML = overview.length
+    ? overview.map((o) => `<option value="${esc(o.exercise)}">${esc(o.exercise)} · ${o.totalSessions} ${plural(o.totalSessions, 'trening', 'treningi', 'treningów')}</option>`).join('')
+    : '<option value="">Brak ćwiczeń z nazwą. Dopisz ją w edycji treningu.</option>';
+  $('exercise-pick').value = shownExercise ?? '';
+  $('exercise-stats').hidden = !shownExercise;
+  if (shownExercise) renderExercise();
 
-  // workouts
-  $('workout-list').innerHTML = workouts
+  // Workouts: picker with date and exercises, plus the last few as a list.
+  const label = (w) => {
+    const t = workoutTotals(w);
+    return `${formatDate(w.date, { day: 'numeric', month: 'short', year: 'numeric' })} · ${t.exercises.join(', ') || 'bez nazwy ćwiczenia'}`;
+  };
+  $('workout-pick').innerHTML = `<option value="">Wybierz trening (${workouts.length})</option>`
+    + workouts.map((w) => `<option value="${esc(w.id)}">${esc(label(w))}${w.approved ? ' ✓' : ''}</option>`).join('');
+  $('workout-list').innerHTML = workouts.slice(0, 5)
     .map((w) => {
       const t = workoutTotals(w);
-      const meta = [t.exercises.join(', '), `${t.sets} ${plural(t.sets, 'seria', 'serie', 'serii')} · ${t.reps} powt.`].filter(Boolean).map(esc).join(' · ');
-      return `<li><button data-workout="${esc(w.id)}"><span class="status-dot ${w.approved ? 'approved' : ''}" title="${w.approved ? 'Zatwierdzony' : 'Niezatwierdzony'}"></span><span class="grow"><div class="title">${formatDate(w.date, { day: 'numeric', month: 'short', year: 'numeric' })}</div><div class="meta">${meta}</div></span>${icon('chevron')}</button></li>`;
+      return `<li><button data-workout="${esc(w.id)}"><span class="status-dot ${w.approved ? 'approved' : ''}" title="${w.approved ? 'Zatwierdzony' : 'Niezatwierdzony'}"></span><span class="grow"><div class="title">${formatDate(w.date, { day: 'numeric', month: 'short', year: 'numeric' })}</div><div class="meta">${esc([t.exercises.join(', '), `${t.sets} ${plural(t.sets, 'seria', 'serie', 'serii')} · ${t.reps} powt.`].filter(Boolean).join(' · '))}</div></span>${icon('chevron')}</button></li>`;
     })
     .join('');
-  $('workouts-empty').hidden = workouts.length > 0;
 
   const isAthlete = shownAthleteId !== null;
-  $('delete-athlete').hidden = !isAthlete && !workouts.length;
-  $('delete-athlete').innerHTML = `${icon('trash')} ${isAthlete ? 'Usuń zawodnika' : 'Usuń te treningi'}`;
+  const text = `${icon('trash')} ${isAthlete ? 'Usuń zawodnika' : 'Usuń te treningi'}`;
+  $('delete-athlete').innerHTML = text;
+  $('delete-athlete-empty').innerHTML = text;
+  $('delete-athlete-empty').hidden = workouts.length > 0 || !isAthlete;
 };
+
+$('exercise-pick').addEventListener('change', (e) => {
+  shownExercise = e.target.value || null;
+  exerciseLoad = undefined;
+  renderers.athlete();
+});
+
+$('workout-pick').addEventListener('change', (e) => {
+  if (!e.target.value) return;
+  summaryId = e.target.value;
+  e.target.value = '';
+  go('summary');
+});
+
+$('delete-athlete-empty').addEventListener('click', () => $('delete-athlete').click());
 
 $('delete-athlete').addEventListener('click', () => {
   const id = shownAthleteId;
@@ -981,14 +1002,6 @@ let shownExercise = null;
 let exerciseLoad = undefined; // undefined: not chosen yet, use the main load; '' = every load
 let exerciseMetric = 'best';
 
-$('exercise-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-exercise]');
-  if (!b) return;
-  shownExercise = b.dataset.exercise;
-  exerciseLoad = undefined;
-  go('exercise');
-});
-
 function exerciseView() {
   const workouts = workoutsOf(shownAthleteId);
   // The chosen load may be gone after deleting a workout.
@@ -998,33 +1011,42 @@ function exerciseView() {
   return { workouts, load, sessions, trend: trend(sessions, exerciseMetric) };
 }
 
-renderers.exercise = () => {
+function renderExercise() {
   const { workouts, load, sessions, trend: t } = exerciseView();
-  // The last workout of this exercise was just deleted.
-  if (!exerciseSessions(workouts, shownExercise).length) return back();
-  const name = athleteName(shownAthleteId) ?? 'Bez zawodnika';
-  $('exercise-athlete').textContent = name;
-  $('exercise-name').textContent = shownExercise;
-
   const loads = exerciseLoads(workouts, shownExercise);
   $('exercise-load').innerHTML = `<option value="">Każdy ciężar</option>${loads.map((l) => `<option value="${l}">${loadText(l)}</option>`).join('')}`;
   $('exercise-load').value = load === null ? '' : String(load);
   $('exercise-load-hint').hidden = !(load === null && loads.length > 1);
   $('exercise-metric').innerHTML = Object.entries(PROGRESS_METRICS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('');
   $('exercise-metric').value = exerciseMetric;
+  $('exercise-share').innerHTML = `${icon('share')} Udostępnij raport (CSV)`;
+
+  // Load-velocity profile uses every load, whatever the filter says.
+  const lv = loadVelocityProfile(workouts, shownExercise);
+  $('lv-chart').innerHTML = lv.points.length ? lvChart(lv.points, lv.fit) : '';
+  $('lv-text').textContent = lv.fit && lv.fit.slope < 0
+    ? `Przy każdych +10 kg prędkość spada o ${fmt(-lv.fit.slope * 10, 2)} m/s. Punkty: najszybsze powtórzenie z ostatniego treningu przy danym ciężarze.`
+    : 'Profil pojawi się po treningach z co najmniej dwoma różnymi ciężarami.';
 
   const metric = PROGRESS_METRICS[exerciseMetric];
   $('exercise-chart-title').innerHTML = `${metric.label}${load ? ` · ${loadText(load)}` : ''} <span class="unit">m/s</span>`;
   if (!sessions.length) {
-    $('exercise-chart').innerHTML = '<p class="muted">Brak treningów dla tego ciężaru.</p>';
-    $('exercise-key').innerHTML = '';
-    $('exercise-trend').innerHTML = '';
-    $('exercise-rows').innerHTML = '';
+    for (const id of ['exercise-chart', 'volume-chart']) $(id).innerHTML = '<p class="muted">Brak treningów dla tego ciężaru.</p>';
+    for (const id of ['exercise-key', 'exercise-trend', 'exercise-rows', 'volume-title']) $(id).innerHTML = '';
     return;
   }
   const points = sessions.map((s) => ({ date: s.date, value: s[exerciseMetric] }));
-  const bestIdx = points.findIndex((p) => p.value === t.best);
-  $('exercise-chart').innerHTML = lineChart(points, { highlight: bestIdx });
+  $('exercise-chart').innerHTML = lineChart(points, { highlight: points.findIndex((p) => p.value === t.best) });
+
+  // Volume per session: tonnage when loads are known, otherwise reps.
+  const volume = sessions.map((s) => {
+    const w = workouts.find((x) => x.id === s.workoutId);
+    const sets = w.sets.filter((x) => x.exercise === shownExercise && (load === null || x.load === load));
+    return { date: s.date, reps: s.reps, kg: sets.reduce((a, x) => a + (x.load || 0) * x.reps.length, 0) };
+  });
+  const byKg = volume.some((v) => v.kg > 0);
+  $('volume-title').innerHTML = byKg ? 'OBJĘTOŚĆ <span class="unit">kg (ciężar × powtórzenia)</span>' : 'POWTÓRZENIA NA TRENINGU';
+  $('volume-chart').innerHTML = colChart(volume.map((v) => ({ date: v.date, value: byKg ? v.kg : v.reps })));
 
   const day = (iso) => formatDate(iso, { day: 'numeric', month: 'short' });
   const cls = t.change > 0 ? 'pos' : t.change < 0 ? 'neg' : '';
@@ -1032,27 +1054,26 @@ renderers.exercise = () => {
     <div><span class="muted">Start · ${day(sessions[0].date)}</span><b>${fmt(t.first, 2)} m/s</b></div>
     <div><span class="muted">Ostatni · ${day(sessions[sessions.length - 1].date)}</span><b>${fmt(t.last, 2)} m/s</b></div>
     <div><span class="muted">Najlepszy · ${day(t.bestDate)}</span><b>${fmt(t.best, 2)} m/s</b></div>
-    <div><span class="muted">Postęp od startu</span><b class="${cls}">${signed(t.change, 2)} m/s (${changeText(t)})</b></div>`;
-  const label = t.status ? TREND_LABELS[t.status] : null;
-  $('exercise-trend').innerHTML = label
-    ? `<span class="muted">Trend z ${sessions.length} treningów</span><span class="badge ${label.className}">${t.consistent ? label.consistent : label.text}</span>`
+    <div><span class="muted">Zmiana od startu</span><b class="${cls}">${signed(t.change, 2)} m/s (${changeText(t)})</b></div>`;
+  const tl = t.status ? TREND_LABELS[t.status] : null;
+  $('exercise-trend').innerHTML = tl
+    ? `<span class="muted">Trend z ${sessions.length} treningów</span><span class="badge ${tl.className}">${t.consistent ? tl.consistent : tl.text}</span>`
     : '<span class="muted">Trend pojawi się po drugim treningu.</span>';
 
   $('exercise-col').textContent = `${metric.short} m/s`;
   $('exercise-rows').innerHTML = [...sessions]
     .reverse()
-    .map((s) => `<tr data-workout="${esc(s.workoutId)}"><td>${formatDate(s.date, { day: 'numeric', month: 'short', year: '2-digit' })}</td><td>${s.sets}</td><td>${fmt(s.peak, 2)}</td><td>${fmt(s[exerciseMetric], 2)}</td></tr>`)
+    .map((s) => `<tr data-workout="${esc(s.workoutId)}"><td>${formatDate(s.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</td><td>${s.loads.length ? s.loads.map((l) => fmt(l, l % 1 ? 1 : 0)).join(', ') : '–'}</td><td>${s.reps}</td><td>${fmt(s.peak, 2)}</td><td>${fmt(s[exerciseMetric], 2)}</td></tr>`)
     .join('');
-  $('exercise-share').innerHTML = `${icon('share')} Udostępnij raport`;
-};
+}
 
 $('exercise-load').addEventListener('change', (e) => {
   exerciseLoad = e.target.value;
-  renderers.exercise();
+  renderers.athlete();
 });
 $('exercise-metric').addEventListener('change', (e) => {
   exerciseMetric = e.target.value;
-  renderers.exercise();
+  renderers.athlete();
 });
 $('exercise-rows').addEventListener('click', openWorkout);
 
@@ -1154,7 +1175,7 @@ $('sync-signout').addEventListener('click', signOutUser);
 // Data from the other device arrived: refresh the lists, but never the screens being typed into or measured.
 window.addEventListener('vbt-data-changed', () => {
   const current = stacks[currentTab][stacks[currentTab].length - 1];
-  if (['athletes', 'athlete', 'exercise'].includes(current)) renderers[current]?.();
+  if (['athletes', 'athlete'].includes(current)) renderers[current]?.();
 });
 initSync();
 

@@ -68,3 +68,15 @@ test('one workout grouped by exercise, with duration', () => {
   assert.equal(workoutMinutes(w), 75);
   assert.equal(workoutMinutes({ date: w.date, sets: [{}] }), null);
 });
+
+import { loadVelocityProfile } from '../app/js/progress.js';
+
+test('load-velocity profile: latest session per load and a falling line', () => {
+  const rep = (v) => ({ meanVelocity: v, peakVelocity: v + 0.3 });
+  const w = (id, date, load, v) => ({ id, date, sets: [{ exercise: 'Przysiad', load, reps: [rep(v)] }] });
+  const workouts = [w('a', '2026-01-01', 60, 0.9), w('b', '2026-01-08', 60, 1.0), w('c', '2026-01-08', 100, 0.5)];
+  const { points, fit } = loadVelocityProfile(workouts, 'Przysiad');
+  assert.deepEqual(points.map((p) => [p.x, p.y]), [[60, 1.0], [100, 0.5]]);
+  assert.ok(Math.abs(fit.slope - -0.0125) < 1e-9);
+  assert.equal(loadVelocityProfile([workouts[0]], 'Przysiad').fit, null);
+});

@@ -1,3 +1,5 @@
+/* Space Grotesk's comma is a hooked, slanted mark; numbers use Barlow's plain comma instead. */
+@font-face { font-family: "VBT Comma"; font-weight: 500 700; font-display: swap; src: url("../fonts/barlow-condensed-latin-600.woff2") format("woff2"); unicode-range: U+002C; }
 @font-face { font-family: "Barlow Condensed"; font-weight: 500; font-display: swap; src: url("../fonts/barlow-condensed-latin-500.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2212; }
 @font-face { font-family: "Barlow Condensed"; font-weight: 500; font-display: swap; src: url("../fonts/barlow-condensed-latin-ext-500.woff2") format("woff2"); unicode-range: U+0100-02AF, U+1E00-1EFF, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("../fonts/barlow-condensed-latin-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2212; }
@@ -21,7 +23,7 @@
   --pill: 28px;
   --gutter: 20px;
   --tabbar: 0px;
-  --display: "Space Grotesk", "Barlow Condensed", system-ui, sans-serif;
+  --display: "VBT Comma", "Space Grotesk", "Barlow Condensed", system-ui, sans-serif;
   --body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -298,3 +300,15 @@ table.reps-table { width: 100%; border-collapse: separate; border-spacing: 0 4px
 .sheet > * { flex-shrink: 0; }
 .done-set { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
 .over { color: var(--below); }
+.stack-sm { display: flex; flex-direction: column; gap: 12px; }
+.athlete-grid { display: flex; flex-direction: column; gap: 16px; }
+.athlete-grid .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.charts { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.chart .fit { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+@media (min-width: 900px) {
+  main:has(#athlete:not([hidden])) { max-width: 1200px; }
+  .athlete-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); align-items: start; }
+  .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .charts .card:first-child { grid-column: 1 / -1; }
+  .charts .card:first-child .chart { max-height: 300px; }
+}

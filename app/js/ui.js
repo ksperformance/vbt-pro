@@ -126,3 +126,46 @@ function niceTicks(hi, lo = 0) {
   for (let t = Math.ceil(lo / step) * step; t <= hi + 1e-9; t += step) ticks.push(Math.round(t * 100) / 100);
   return ticks;
 }
+
+/** Columns per session [{date, value}], oldest first, value written vertically above each column. */
+export function colChart(points) {
+  const w = 320;
+  const h = 170;
+  const pad = { l: 36, r: 6, t: 40, b: 22 };
+  const top = Math.max(...points.map((p) => p.value), 1) * 1.05;
+  const y = (v) => pad.t + (h - pad.t - pad.b) * (1 - v / top);
+  const step = (w - pad.l - pad.r) / points.length;
+  const bw = Math.min(28, step * 0.6);
+  const every = Math.ceil(points.length / 6);
+  const digits = top < 10 ? 1 : 0;
+  const ticks = [0, top / 2, top].map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 5}" y="${y(t) + 3.5}" text-anchor="end">${fmt(t, digits)}</text>`).join('');
+  const bars = points.map((p, i) => {
+    const x = pad.l + step * i + (step - bw) / 2;
+    return `<rect class="bar" x="${x}" y="${y(p.value)}" width="${bw}" height="${y(0) - y(p.value)}" rx="3"/>
+      <text class="bar-label" transform="translate(${x + bw / 2} ${y(p.value) - 4}) rotate(-90)" dominant-baseline="central">${fmt(p.value, 0)}</text>
+      ${i % every === 0 || i === points.length - 1 ? `<text class="axis" x="${x + bw / 2}" y="${h - 6}" text-anchor="middle">${formatDate(p.date, { day: 'numeric', month: 'short' })}</text>` : ''}`;
+  }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Objętość w kolejnych treningach">${ticks}${bars}</svg>`;
+}
+
+/** Load (kg, x) against velocity (m/s, y), with the fitted line when given. */
+export function lvChart(points, fit) {
+  const w = 320;
+  const h = 180;
+  const pad = { l: 30, r: 12, t: 18, b: 26 };
+  const xs = points.map((p) => p.x);
+  const span = Math.max(...xs) - Math.min(...xs) || 20;
+  const xlo = Math.max(0, Math.min(...xs) - span * 0.15);
+  const xhi = Math.max(...xs) + span * 0.15;
+  const yhi = Math.max(...points.map((p) => p.y), 0.3) * 1.2;
+  const x = (v) => pad.l + ((w - pad.l - pad.r) * (v - xlo)) / (xhi - xlo);
+  const y = (v) => pad.t + (h - pad.t - pad.b) * (1 - v / yhi);
+  const grid = niceTicks(yhi).map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 5}" y="${y(t) + 3.5}" text-anchor="end">${fmt(t, 1)}</text>`).join('');
+  const line = fit
+    ? `<line class="fit" x1="${x(xlo)}" y1="${y(Math.max(0, fit.intercept + fit.slope * xlo))}" x2="${x(xhi)}" y2="${y(Math.max(0, fit.intercept + fit.slope * xhi))}"/>`
+    : '';
+  const dots = points.map((p) => `<circle class="dot best" cx="${x(p.x)}" cy="${y(p.y)}" r="4.5"/>
+    <text class="bar-label" x="${x(p.x)}" y="${y(p.y) - 9}" text-anchor="middle">${fmt(p.y, 2)}</text>
+    <text class="axis" x="${x(p.x)}" y="${h - 8}" text-anchor="middle">${fmt(p.x, p.x % 1 ? 1 : 0)} kg</text>`).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Profil ciężar–prędkość">${grid}${line}${dots}</svg>`;
+}
