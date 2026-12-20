@@ -114,9 +114,9 @@ export function lineChart(points, { highlight = -1 } = {}) {
   const labelEvery = Math.ceil(points.length / 5);
   const labels = points.map((p, i) => (i % labelEvery === 0 || i === points.length - 1
     ? `<text class="axis" x="${x(i)}" y="${h - 6}" text-anchor="middle">${formatDate(p.date, { day: 'numeric', month: 'short' })}</text>` : '')).join('');
-  const dots = points.map((p, i) => `<circle class="dot${i === highlight ? ' best' : ''}" cx="${x(i)}" cy="${y(p.value)}" r="${i === highlight ? 5 : 3.5}"/>`).join('')
+  const dots = points.map((p, i) => `<g class="pt"${p.tip ? ` data-tip="${esc(p.tip)}"` : ''}${p.id ? ` data-workout="${esc(p.id)}"` : ''}><line class="guide" x1="${x(i)}" x2="${x(i)}" y1="${pad.t}" y2="${y(lo)}"/><circle class="hit" cx="${x(i)}" cy="${y(p.value)}" r="12"/><circle class="dot${i === highlight ? ' best' : ''}" cx="${x(i)}" cy="${y(p.value)}" r="${i === highlight ? 5 : 3.5}"/></g>`).join('')
     + (highlight >= 0 ? `<text class="bar-label" x="${x(highlight)}" y="${y(points[highlight].value) - 9}" text-anchor="middle">${fmt(points[highlight].value, 2)}</text>` : '');
-  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Postęp prędkości w czasie">${grid}<path class="area" d="${area}"/><path class="line" d="${line}"/>${dots}${labels}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Postęp prędkości w czasie">${grid}<path class="area" d="${area}"/><path class="line" pathLength="1" d="${line}"/>${dots}${labels}</svg>`;
 }
 
 function niceTicks(hi, lo = 0) {
@@ -141,7 +141,7 @@ export function colChart(points) {
   const ticks = [0, top / 2, top].map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 5}" y="${y(t) + 3.5}" text-anchor="end">${fmt(t, digits)}</text>`).join('');
   const bars = points.map((p, i) => {
     const x = pad.l + step * i + (step - bw) / 2;
-    return `<rect class="bar" x="${x}" y="${y(p.value)}" width="${bw}" height="${y(0) - y(p.value)}" rx="3"/>
+    return `<g class="col"${p.tip ? ` data-tip="${esc(p.tip)}"` : ''}${p.id ? ` data-workout="${esc(p.id)}"` : ''}><rect class="hit" x="${pad.l + step * i}" y="${pad.t - 30}" width="${step}" height="${h - pad.t - pad.b + 30}"/><rect class="bar" x="${x}" y="${y(p.value)}" width="${bw}" height="${y(0) - y(p.value)}" rx="3" style="animation-delay:${i * 40}ms"/></g>
       <text class="bar-label" transform="translate(${x + bw / 2} ${y(p.value) - 4}) rotate(-90)" dominant-baseline="central">${fmt(p.value, 0)}</text>
       ${i % every === 0 || i === points.length - 1 ? `<text class="axis" x="${x + bw / 2}" y="${h - 6}" text-anchor="middle">${formatDate(p.date, { day: 'numeric', month: 'short' })}</text>` : ''}`;
   }).join('');
@@ -164,7 +164,7 @@ export function lvChart(points, fit) {
   const line = fit
     ? `<line class="fit" x1="${x(xlo)}" y1="${y(Math.max(0, fit.intercept + fit.slope * xlo))}" x2="${x(xhi)}" y2="${y(Math.max(0, fit.intercept + fit.slope * xhi))}"/>`
     : '';
-  const dots = points.map((p) => `<circle class="dot best" cx="${x(p.x)}" cy="${y(p.y)}" r="4.5"/>
+  const dots = points.map((p) => `<g class="pt"${p.tip ? ` data-tip="${esc(p.tip)}"` : ''}><circle class="hit" cx="${x(p.x)}" cy="${y(p.y)}" r="12"/><circle class="dot best" cx="${x(p.x)}" cy="${y(p.y)}" r="4.5"/></g>
     <text class="bar-label" x="${x(p.x)}" y="${y(p.y) - 9}" text-anchor="middle">${fmt(p.y, 2)}</text>
     <text class="axis" x="${x(p.x)}" y="${h - 8}" text-anchor="middle">${fmt(p.x, p.x % 1 ? 1 : 0)} kg</text>`).join('');
   return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Profil ciężar–prędkość">${grid}${line}${dots}</svg>`;

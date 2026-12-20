@@ -312,3 +312,61 @@ table.reps-table { width: 100%; border-collapse: separate; border-spacing: 0 4px
   .charts .card:first-child { grid-column: 1 / -1; }
   .charts .card:first-child .chart { max-height: 300px; }
 }
+
+/* ---------- athlete analytics: readable, interactive ---------- */
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.controls > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+.ctl-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.pills::-webkit-scrollbar { display: none; }
+.pills button { font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; color: var(--muted); background: var(--surface); border: 1px solid #2a2e35; border-radius: 999px; min-height: 38px; padding: 0 14px; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+.pills button:hover { color: var(--text); border-color: #3a3f48; }
+.pills button[aria-checked="true"] { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kpi { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: linear-gradient(160deg, #16191e, var(--surface)); border: 1px solid var(--border); border-radius: 18px; animation: rise 0.35s ease-out both; }
+.kpi:nth-child(2) { animation-delay: 50ms; } .kpi:nth-child(3) { animation-delay: 100ms; } .kpi:nth-child(4) { animation-delay: 150ms; }
+.kpi::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: #2a2e35; }
+.kpi-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.kpi b { font-family: var(--display); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.kpi b small { font-family: var(--body); font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+.kpi-sub { font-size: 12px; color: var(--muted); }
+.kpi.accent::before, .kpi.pos::before, .kpi.trend.up::before { background: var(--accent); }
+.kpi.accent b { color: var(--accent); }
+.kpi.pos b { color: var(--in); }
+.kpi.neg b { color: var(--danger); }
+.kpi.neg::before, .kpi.trend.down::before { background: var(--danger); }
+.kpi.trend b { font-size: 22px; }
+.kpi.trend.up b { color: var(--in); }
+.kpi.trend.down b { color: var(--danger); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.charts .card { transition: border-color 0.2s; }
+.charts .card:hover { border-color: #2c3038; }
+.charts .card > .display-sm { color: var(--text); font-weight: 600; margin-bottom: 6px; }
+.chart .hit { fill: transparent; }
+.chart .pt, .chart .col { cursor: pointer; }
+.chart .guide { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; transition: opacity 0.15s; }
+.chart .pt:hover .guide { opacity: 0.6; }
+.chart .pt .dot { transition: r 0.15s, stroke-width 0.15s; }
+.chart .pt:hover .dot { r: 6.5; stroke-width: 3; }
+.chart .col:hover .bar { fill: #e9ff8f; }
+.chart .line { stroke-dasharray: 1; animation: draw 0.9s ease-out both; }
+.chart .area { animation: fade 0.9s ease-out both; }
+.chart .bar { transform-box: fill-box; transform-origin: bottom; animation: grow 0.5s ease-out both; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { .chart .line, .chart .area, .chart .bar, .kpi { animation: none; } }
+
+.tip { position: fixed; z-index: 40; pointer-events: none; white-space: pre-line; max-width: 260px; font-size: 13px; line-height: 1.45; color: var(--text); background: #22262d; border: 1px solid #343944; border-radius: 12px; padding: 8px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.history-table tbody tr:hover td { background: #22262d; }
+
+@media (min-width: 900px) {
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpi { padding: 18px 20px; }
+  .kpi b { font-size: 34px; }
+  .athlete-grid .col:last-child { position: sticky; top: 16px; }
+  .athlete-head { padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+  .charts .card { padding: 20px; }
+}
