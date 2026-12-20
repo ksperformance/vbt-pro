@@ -10,6 +10,7 @@ import {
   PROGRESS_METRICS, TREND_LABELS, exerciseSessions, exerciseLoads, mainLoad, trend, exerciseOverview,
   workoutByExercise, workoutMinutes,
 } from './progress.js';
+import { initSync, signIn, signOutUser, syncNow, onSyncState, state as syncState } from './sync.js';
 import { $, esc, icon, initials, formatDate, ring, barChart, lineChart, sparkline } from './ui.js';
 
 let settings = loadSettings();
@@ -1126,6 +1127,36 @@ window.addEventListener('popstate', () => {
   else switchTab('home');
   guardBack();
 });
+
+// ============================================================ cloud sync
+
+function renderSync() {
+  const { status, user, lastSync, error } = syncState;
+  const time = lastSync?.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  const text = {
+    loading: 'Łączenie z chmurą…',
+    unavailable: 'Brak połączenia z chmurą. Aplikacja działa na danych z tego urządzenia. Synchronizacja ruszy po uruchomieniu z internetem.',
+    signedout: 'Zaloguj się, żeby zawodnicy i treningi były takie same na telefonie i komputerze.',
+    syncing: `Zalogowano jako ${user?.email ?? ''}. Synchronizuję…`,
+    ok: `Zalogowano jako ${user?.email ?? ''}. Zsynchronizowano o ${time}.`,
+    error: `Błąd synchronizacji: ${error ?? ''}`,
+  }[status];
+  $('sync-status').textContent = text;
+  $('sync-signin').hidden = !['signedout', 'error'].includes(status) || !!user;
+  $('sync-now').hidden = !user;
+  $('sync-signout').hidden = !user;
+}
+onSyncState(renderSync);
+renderSync();
+$('sync-signin').addEventListener('click', signIn);
+$('sync-now').addEventListener('click', syncNow);
+$('sync-signout').addEventListener('click', signOutUser);
+// Data from the other device arrived: refresh the lists, but never the screens being typed into or measured.
+window.addEventListener('vbt-data-changed', () => {
+  const current = stacks[currentTab][stacks[currentTab].length - 1];
+  if (['athletes', 'athlete', 'exercise'].includes(current)) renderers[current]?.();
+});
+initSync();
 
 // ============================================================ startup
 
