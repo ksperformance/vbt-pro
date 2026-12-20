@@ -1014,15 +1014,15 @@ function exerciseView() {
 function renderExercise() {
   const { workouts, load, sessions, trend: t } = exerciseView();
   const loads = exerciseLoads(workouts, shownExercise);
-  $('exercise-load').innerHTML = `<option value="">Każdy ciężar</option>${loads.map((l) => `<option value="${l}">${loadText(l)}</option>`).join('')}`;
-  $('exercise-load').value = load === null ? '' : String(load);
+  const pill = (attr, value, label, on) => `<button type="button" role="radio" aria-checked="${on}" data-${attr}="${esc(value)}">${label}</button>`;
+  $('exercise-load').innerHTML = [pill('load', '', 'Każdy', load === null), ...loads.map((l) => pill('load', l, loadText(l), l === load))].join('');
   $('exercise-load-hint').hidden = !(load === null && loads.length > 1);
-  $('exercise-metric').innerHTML = Object.entries(PROGRESS_METRICS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('');
-  $('exercise-metric').value = exerciseMetric;
+  $('exercise-metric').innerHTML = Object.entries(PROGRESS_METRICS).map(([k, m]) => pill('metric', k, m.short, k === exerciseMetric)).join('');
   $('exercise-share').innerHTML = `${icon('share')} Udostępnij raport (CSV)`;
 
   // Load-velocity profile uses every load, whatever the filter says.
   const lv = loadVelocityProfile(workouts, shownExercise);
+  lv.points.forEach((p) => (p.tip = `${loadText(p.x)}: ${fmt(p.y, 2)} m/s\n${formatDate(p.date, { day: 'numeric', month: 'long', year: 'numeric' })}`));
   $('lv-chart').innerHTML = lv.points.length ? lvChart(lv.points, lv.fit) : '';
   $('lv-text').textContent = lv.fit && lv.fit.slope < 0
     ? `Przy każdych +10 kg prędkość spada o ${fmt(-lv.fit.slope * 10, 2)} m/s. Punkty: najszybsze powtórzenie z ostatniego treningu przy danym ciężarze.`
@@ -1032,10 +1032,16 @@ function renderExercise() {
   $('exercise-chart-title').innerHTML = `${metric.label}${load ? ` · ${loadText(load)}` : ''} <span class="unit">m/s</span>`;
   if (!sessions.length) {
     for (const id of ['exercise-chart', 'volume-chart']) $(id).innerHTML = '<p class="muted">Brak treningów dla tego ciężaru.</p>';
-    for (const id of ['exercise-key', 'exercise-trend', 'exercise-rows', 'volume-title']) $(id).innerHTML = '';
+    for (const id of ['kpis', 'exercise-rows', 'volume-title']) $(id).innerHTML = '';
     return;
   }
   const points = sessions.map((s) => ({ date: s.date, value: s[exerciseMetric] }));
+  const tipDate = (iso) => formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+  points.forEach((p, i) => {
+    const s = sessions[i];
+    p.id = s.workoutId;
+    p.tip = `${tipDate(s.date)}\n${metric.label}: ${fmt(p.value, 2)} m/s\n${s.reps} powt.${s.loads.length ? ` · ${s.loads.map(loadText).join(', ')}` : ''}\nKliknij, żeby otworzyć trening`;
+  });
   $('exercise-chart').innerHTML = lineChart(points, { highlight: points.findIndex((p) => p.value === t.best) });
 
   // Volume per session: tonnage when loads are known, otherwise reps.
@@ -1046,19 +1052,21 @@ function renderExercise() {
   });
   const byKg = volume.some((v) => v.kg > 0);
   $('volume-title').innerHTML = byKg ? 'OBJĘTOŚĆ <span class="unit">kg (ciężar × powtórzenia)</span>' : 'POWTÓRZENIA NA TRENINGU';
-  $('volume-chart').innerHTML = colChart(volume.map((v) => ({ date: v.date, value: byKg ? v.kg : v.reps })));
+  $('volume-chart').innerHTML = colChart(volume.map((v, i) => ({
+    date: v.date, value: byKg ? v.kg : v.reps, id: sessions[i].workoutId,
+    tip: `${tipDate(v.date)}\n${byKg ? `Objętość: ${fmt(v.kg, 0)} kg\n` : ''}${v.reps} powt.`,
+  })));
 
   const day = (iso) => formatDate(iso, { day: 'numeric', month: 'short' });
   const cls = t.change > 0 ? 'pos' : t.change < 0 ? 'neg' : '';
-  $('exercise-key').innerHTML = `
-    <div><span class="muted">Start · ${day(sessions[0].date)}</span><b>${fmt(t.first, 2)} m/s</b></div>
-    <div><span class="muted">Ostatni · ${day(sessions[sessions.length - 1].date)}</span><b>${fmt(t.last, 2)} m/s</b></div>
-    <div><span class="muted">Najlepszy · ${day(t.bestDate)}</span><b>${fmt(t.best, 2)} m/s</b></div>
-    <div><span class="muted">Zmiana od startu</span><b class="${cls}">${signed(t.change, 2)} m/s (${changeText(t)})</b></div>`;
   const tl = t.status ? TREND_LABELS[t.status] : null;
-  $('exercise-trend').innerHTML = tl
-    ? `<span class="muted">Trend z ${sessions.length} treningów</span><span class="badge ${tl.className}">${t.consistent ? tl.consistent : tl.text}</span>`
-    : '<span class="muted">Trend pojawi się po drugim treningu.</span>';
+  const kpi = (label, value, sub, extra = '') => `<div class="kpi ${extra}"><span class="kpi-label">${label}</span><b>${value}</b><span class="kpi-sub">${sub}</span></div>`;
+  $('kpis').innerHTML = [
+    kpi('Ostatni trening', `${fmt(t.last, 2)}<small>m/s</small>`, day(sessions[sessions.length - 1].date)),
+    kpi('Rekord', `${fmt(t.best, 2)}<small>m/s</small>`, day(t.bestDate), 'accent'),
+    kpi('Zmiana od startu', `${signed(t.change, 2)}<small>m/s</small>`, `${changeText(t)} od ${day(sessions[0].date)}`, cls),
+    kpi('Trend', tl ? (t.consistent ? tl.consistent : tl.text) : '–', tl ? `z ${sessions.length} treningów` : 'po drugim treningu', tl ? `trend ${tl.className}` : 'trend'),
+  ].join('');
 
   $('exercise-col').textContent = `${metric.short} m/s`;
   $('exercise-rows').innerHTML = [...sessions]
@@ -1067,14 +1075,35 @@ function renderExercise() {
     .join('');
 }
 
-$('exercise-load').addEventListener('change', (e) => {
-  exerciseLoad = e.target.value;
+$('exercise-load').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-load]');
+  if (!b) return;
+  exerciseLoad = b.dataset.load;
   renderers.athlete();
 });
-$('exercise-metric').addEventListener('change', (e) => {
-  exerciseMetric = e.target.value;
+$('exercise-metric').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-metric]');
+  if (!b) return;
+  exerciseMetric = b.dataset.metric;
   renderers.athlete();
 });
+$('charts').addEventListener('click', openWorkout);
+
+// ---- chart tooltips: hover on a computer, tap on a phone
+function showTip(target, x, y) {
+  const tip = $('tip');
+  tip.textContent = target.dataset.tip;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(window.innerWidth - r.width - 8, Math.max(8, x - r.width / 2))}px`;
+  tip.style.top = `${y - r.height - 14 < 8 ? y + 18 : y - r.height - 14}px`;
+}
+document.addEventListener('pointermove', (e) => {
+  const t = e.target.closest?.('.chart [data-tip]');
+  if (t) showTip(t, e.clientX, e.clientY);
+  else $('tip').hidden = true;
+});
+document.addEventListener('scroll', () => ($('tip').hidden = true), true);
 $('exercise-rows').addEventListener('click', openWorkout);
 
 $('exercise-share').addEventListener('click', () => {

@@ -177,19 +177,15 @@
         <div class="col">
           <label class="field"><span class="display-sm">ĆWICZENIE</span><select id="exercise-pick"></select></label>
           <div id="exercise-stats" class="stack-sm">
-            <div class="filters">
-              <select id="exercise-load" aria-label="Ciężar"></select>
-              <select id="exercise-metric" aria-label="Miara"></select>
+            <div class="controls">
+              <div><span class="ctl-label">Ciężar</span><div id="exercise-load" class="pills" role="radiogroup" aria-label="Ciężar"></div></div>
+              <div><span class="ctl-label">Miara</span><div id="exercise-metric" class="pills" role="radiogroup" aria-label="Miara"></div></div>
             </div>
             <p id="exercise-load-hint" class="muted hint" hidden>Różne ciężary na jednym wykresie: prędkość zależy od ciężaru, więc porównuj ostrożnie.</p>
 
-            <div class="card key-data">
-              <div class="display-sm">KLUCZOWE DANE</div>
-              <div id="exercise-key" class="key-grid"></div>
-              <div id="exercise-trend" class="trend-line"></div>
-            </div>
+            <div id="kpis" class="kpis"></div>
 
-            <div class="charts">
+            <div id="charts" class="charts">
               <div class="card">
                 <div id="exercise-chart-title" class="display-sm"></div>
                 <div id="exercise-chart"></div>
@@ -346,6 +342,8 @@
       <button type="button" id="set-done-close" class="btn primary">OK</button>
     </div>
   </div>
+
+  <div id="tip" class="tip" role="tooltip" hidden></div>
 
   <div id="countdown" class="countdown" role="alert" hidden>
     <span class="muted">Przygotuj się</span>
