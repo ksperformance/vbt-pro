@@ -310,12 +310,38 @@ function repRows(reps, zone) {
   return reps
     .map((r, i) => {
       const width = Math.max(4, (r.meanVelocity / top) * 100);
-      return `<li class="${repClass(r, zone)}"><span class="n">POWT. ${i + 1}</span><span class="track"><span class="fill" style="width:${width}%"></span></span><span class="v">${fmt(r.meanVelocity, 2)} m/s</span></li>`;
+      return `<li class="${repClass(r, zone)}" data-rep="${i}" title="Kliknij, żeby usunąć"><span class="n">POWT. ${i + 1}</span><span class="track"><span class="fill" style="width:${width}%"></span></span><span class="v">${fmt(r.meanVelocity, 2)} m/s</span></li>`;
     })
     .join('');
 }
 
 $('live-who').addEventListener('click', openSheet);
+
+// ---- delete a rep the sensor counted by mistake (an extra movement, re-racking the bar)
+
+const confirmRepDelete = (i, rep) => confirm(`Usunąć powtórzenie ${i + 1} (${fmt(rep.meanVelocity, 2)} m/s)?`);
+
+/** Velocity loss of each rep against the set's fastest one, after the set changed. */
+function recomputeLoss(set) {
+  const best = Math.max(...set.reps.map((r) => r.meanVelocity));
+  for (const r of set.reps) r.velocityLoss = velocityLoss(best, r.meanVelocity);
+}
+
+$('reps').addEventListener('click', (e) => {
+  const li = e.target.closest('[data-rep]');
+  const set = session && !session.startNextSet ? session.currentSet : null;
+  if (!li || !set) return;
+  const i = +li.dataset.rep;
+  if (!confirmRepDelete(i, set.reps[i])) return;
+  set.reps.splice(i, 1);
+  if (set.reps.length) recomputeLoss(set);
+  else {
+    // Nothing left: drop the set; the next rep starts it again.
+    session.sets.pop();
+    session.startNextSet = true;
+  }
+  renderLive();
+});
 
 // ---- start with countdown, save the set
 
@@ -610,7 +636,7 @@ renderers.summary = () => {
   $('summary-title').textContent = name ? `Zawodnik: ${name}` : 'Podsumowanie';
   $('summary-date').textContent = formatDate(workout.date, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   renderIntel(workout);
-  $('summary-sets').innerHTML = workout.sets.map((set) => setBlock(set)).join('');
+  $('summary-sets').innerHTML = workout.sets.map((set, i) => setBlock(set, i)).join('');
   $('summary-comment').value = workout.comment ?? '';
   renderApprove(workout);
 };
@@ -630,17 +656,18 @@ function renderIntel(workout) {
   </div>`;
 }
 
-function setBlock(set) {
+function setBlock(set, index) {
   const s = setSummary(set);
   const zone = set.zone;
   const title = [set.exercise, set.load ? loadText(set.load) : null].filter(Boolean).map(esc).join(' · ');
   const rows = set.reps
-    .map((r, i) => `<tr><td>${i + 1}</td><td class="${zone ? zoneStatus(zone, r.meanVelocity) : ''}">${fmt(r.meanVelocity, 2)}</td><td>${fmt(r.peakVelocity, 2)}</td><td>${fmt(r.timeToPeak * 1000, 0)}</td></tr>`)
+    .map((r, i) => `<tr data-rep="${i}" title="Kliknij, żeby usunąć"><td>${i + 1}</td><td class="${zone ? zoneStatus(zone, r.meanVelocity) : ''}">${fmt(r.meanVelocity, 2)}</td><td>${fmt(r.peakVelocity, 2)}</td><td>${fmt(r.timeToPeak * 1000, 0)}</td></tr>`)
     .join('');
-  return `<div class="card set-block">
+  return `<div class="card set-block" data-set="${index}">
     <div class="head"><span class="display-sm">Seria ${set.number}${title ? ` · ${title}` : ''}</span><span class="muted">${s.reps} powt.</span></div>
     ${zone ? `<div class="muted">Strefa: ${esc(zone.name)} ${formatRange(zone, fmt)}</div>` : ''}
     ${barChart(set.reps.map((r) => r.meanVelocity), { zone, statusOf: (v) => (zone ? zoneStatus(zone, v) : '') })}
+    <p class="muted hint">Kliknij powtórzenie na wykresie lub w tabeli, żeby je usunąć.</p>
     <table class="reps-table">
       <thead><tr><th>Powt.</th><th>Średnia m/s</th><th>Max m/s</th><th>Do max ms</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -651,6 +678,30 @@ function setBlock(set) {
     <div class="summary-line"><span class="muted">Moc max</span><span class="num">${fmt(Math.max(...set.reps.map((r) => peakPower(r, set.load))), 0)} W</span></div>` : ''}
   </div>`;
 }
+
+$('summary-sets').addEventListener('click', (e) => {
+  const target = e.target.closest('[data-rep]');
+  const block = e.target.closest('[data-set]');
+  if (!target || !block) return;
+  const workout = getWorkout(summaryId);
+  const si = +block.dataset.set;
+  const ri = +target.dataset.rep;
+  if (!confirmRepDelete(ri, workout.sets[si].reps[ri])) return;
+  $('tip').hidden = true;
+  const sets = workout.sets
+    .map((s, i) => (i === si ? { ...s, reps: s.reps.filter((_, j) => j !== ri) } : s))
+    .filter((s) => s.reps.length)
+    .map((s, i) => ({ ...s, number: i + 1 }));
+  sets.forEach(recomputeLoss);
+  if (!sets.length) {
+    if (!confirm('To było ostatnie powtórzenie. Usunąć cały trening?')) return;
+    deleteWorkout(summaryId);
+    back();
+    return;
+  }
+  updateWorkout(summaryId, { sets });
+  renderers.summary();
+});
 
 function renderApprove(workout) {
   $('approve').innerHTML = workout.approved ? `${icon('check')} Zatwierdzono` : 'Zatwierdź wynik';
