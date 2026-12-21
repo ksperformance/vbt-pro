@@ -77,7 +77,7 @@ export function barChart(values, { zone = null, statusOf = () => '' } = {}) {
   const grid = ticks.map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 5}" y="${y(t) + 3.5}" text-anchor="end">${fmt(t, 1)}</text>`).join('');
   const bars = values.map((v, i) => {
     const x = pad.l + step * i + (step - bw) / 2;
-    return `<rect class="bar ${statusOf(v)}" x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="3"/>
+    return `<g class="col" data-rep="${i}" data-tip="Powt. ${i + 1}: ${fmt(v, 2)} m/s\nKliknij, żeby usunąć"><rect class="hit" x="${pad.l + step * i}" y="${pad.t - 30}" width="${step}" height="${h - pad.t + 10}"/><rect class="bar ${statusOf(v)}" x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="3"/></g>
       <text class="bar-label" transform="translate(${x + bw / 2} ${y(v) - 4}) rotate(-90)" dominant-baseline="central">${fmt(v, 2)}</text>
       <text class="axis" x="${x + bw / 2}" y="${h - 5}" text-anchor="middle">${i + 1}</text>`;
   }).join('');

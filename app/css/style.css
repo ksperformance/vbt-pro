@@ -370,3 +370,8 @@ table.reps-table { width: 100%; border-collapse: separate; border-spacing: 0 4px
   .athlete-head { padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
   .charts .card { padding: 20px; }
 }
+#reps li { cursor: pointer; border-radius: 8px; }
+#reps li:hover { background: #1b1e23; }
+.set-block tbody tr { cursor: pointer; }
+.set-block tbody tr:hover td { background: #22262d; }
+.chart text { pointer-events: none; }
