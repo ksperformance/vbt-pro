@@ -279,7 +279,7 @@ table.reps-table { width: 100%; border-collapse: separate; border-spacing: 0 4px
 .live-pick { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .live-pick .btn { min-height: 44px; font-size: 14px; }
 .delay-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.delay-row .segmented { grid-template-columns: repeat(2, 76px); margin: 0; }
+.delay-row .segmented { grid-template-columns: repeat(3, 66px); margin: 0; }
 .countdown { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--bg); }
 .countdown b { font-family: var(--display); font-size: 50vw; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
 @media (min-width: 520px) { .countdown b { font-size: 260px; } }
