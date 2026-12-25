@@ -292,7 +292,7 @@
       <label class="field"><span class="muted">Ćwiczenie</span><input id="sheet-exercise" list="exercise-list" maxlength="40" autocomplete="off" placeholder="Np. Przysiad"></label>
       <datalist id="exercise-list"></datalist>
       <div class="field">
-        <span class="muted">Ciężar [kg]</span>
+        <span id="sheet-load-label" class="muted">Ciężar [kg]</span>
         <div class="stepper">
           <button type="button" class="btn icon" data-step="-2.5" data-for="sheet-load" aria-label="Mniej o 2,5 kg"></button>
           <input id="sheet-load" type="number" min="0" max="500" step="0.5" inputmode="decimal">
@@ -304,8 +304,9 @@
         <div id="sheet-phase" class="pills" role="radiogroup" aria-label="Mierzona faza">
           <button type="button" role="radio" data-phase="con">Koncentryczna (w górę)</button>
           <button type="button" role="radio" data-phase="ecc">Ekscentryczna (w dół)</button>
+          <button type="button" role="radio" data-phase="decel">Hamowanie (drop, lądowanie)</button>
         </div>
-        <p id="sheet-phase-note" class="muted hint" hidden>Trening ekscentryczny: liczy zejścia; mierzy czas zejścia i hamowanie przed zmianą kierunku.</p>
+        <p id="sheet-phase-note" class="muted hint" hidden></p>
       </div>
       <div class="field">
         <label class="check"><input id="sheet-reps-on" type="checkbox"> Liczba powtórzeń</label>

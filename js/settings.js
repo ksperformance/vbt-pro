@@ -27,6 +27,8 @@ export const METRICS = {
   eccDuration: eccMetric('Czas zejścia', 'Zejście', 's', 'duration', 2),
   eccPeak: { ...eccMetric('Prędkość max zejścia', 'Max zejścia', 'm/s', 'peakVelocity', 2), icon: 'gauge' },
   brakingTime: eccMetric('Czas hamowania', 'Hamowanie', 's', 'brakingTime', 2),
+  entryVelocity: { ...eccMetric('Prędkość wejścia w hamowanie', 'Wejście', 'm/s', 'peakVelocity', 2), icon: 'gauge' },
+  brakingDistance: { ...eccMetric('Droga zatrzymania', 'Droga', 'cm', 'brakingDistance', 0), icon: 'ruler' },
   brakingDecel: { ...eccMetric('Siła hamowania (śr. opóźnienie)', 'Hamowanie', 'm/s²', 'brakingDecel', 1), icon: 'trend' },
   timeToPeak: { label: 'Czas do max', short: 'Do max', unit: 'ms', icon: 'clock', format: (r) => fmt(r.timeToPeak * 1000, 0) },
 };
@@ -42,7 +44,7 @@ export const RING_METRICS = {
   peakPower: { label: 'Moc max', short: 'MOC MAX' },
   zonePercent: { label: '% w strefie', short: 'W STREFIE' },
   eccDuration: { label: 'Czas zejścia', short: 'CZAS ZEJŚCIA' },
-  brakingDecel: { label: 'Siła hamowania', short: 'HAMOWANIE' },
+  brakingDecel: { label: 'Siła hamowania', short: 'OPÓŹNIENIE ŚR' },
 };
 
 export const EXERCISES = [
@@ -62,7 +64,7 @@ export const DEFAULT_SETTINGS = {
   vibrate: true,
   beep: false,
   countdownSeconds: 5,
-  eccMode: false,
+  phaseMode: 'con', // 'con' | 'ecc' | 'decel'
   activeZoneId: null,
   customZone: null, // {id: 'custom', name, min, max}
   zones: null, // [{id, name, description, min, max, icon}]; null = PRESET_ZONES
@@ -83,6 +85,8 @@ export function loadSettings() {
     // v1 had heroMetric; the ring centre replaced it.
     if (saved.heroMetric && !saved.ringMetric) saved.ringMetric = RING_METRICS[saved.heroMetric] ? saved.heroMetric : 'meanVelocity';
     delete saved.heroMetric;
+    if (saved.eccMode && !saved.phaseMode) saved.phaseMode = 'ecc';
+    delete saved.eccMode;
     const settings = { ...DEFAULT_SETTINGS, ...saved };
     settings.tiles = settings.tiles.filter((k) => METRICS[k]).slice(0, MAX_TILES);
     return settings;

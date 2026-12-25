@@ -88,17 +88,18 @@ $('setup-card').addEventListener('click', openSheet);
 const ECC_DETECTION = { startVelocity: 80, minPeakVelocity: 120 };
 function applyDetection() {
   if (!detector) return;
-  Object.assign(detector.opts, DEFAULT_DETECTION, settings.eccMode ? ECC_DETECTION : {});
+  Object.assign(detector.opts, DEFAULT_DETECTION, settings.phaseMode === 'ecc' ? ECC_DETECTION : {});
 }
 const ECC_TILES = ['eccPeak', 'brakingTime', 'brakingDecel'];
+const DECEL_TILES = ['entryVelocity', 'brakingTime', 'brakingDistance'];
 
 function newSession() {
   session = new Session({
     setGapSeconds: settings.setGapSeconds,
     direction: settings.direction,
-    eccentric: settings.eccMode,
+    measure: settings.phaseMode,
     newSetInfo: () => ({
-      mode: settings.eccMode ? 'ecc' : 'con',
+      mode: settings.phaseMode,
       athleteId: settings.athleteId,
       exercise: settings.exercise,
       load: settings.load,
@@ -249,17 +250,19 @@ function renderLive({ flash = false } = {}) {
   const zone = set ? set.zone : zoneSnapshot(activeZone());
   const setNumber = set ? set.number : session.sets.length + 1;
 
-  const eccLive = set ? set.mode === 'ecc' : settings.eccMode;
+  const mode = set ? set.mode ?? 'con' : settings.phaseMode;
+  const eccLive = mode !== 'con';
+  const decelLive = mode === 'decel';
   renderAthletePickers();
   $('live-who').textContent = `Ćwiczenie i ciężar: ${loadText(set ? set.load : settings.load)}`;
   renderControls();
-  $('live-exercise').textContent = `${(set ? set.exercise : settings.exercise) || 'Trening'}${eccLive ? ' · ekscentryka' : ''}`;
+  $('live-exercise').textContent = `${(set ? set.exercise : settings.exercise) || 'Trening'}${decelLive ? ' · hamowanie' : eccLive ? ' · ekscentryka' : ''}`;
   const target = set ? set.targetReps : settings.repsOn ? settings.repsTarget : null;
   const limit = eccLive ? null : set ? set.lossLimit : settings.lossOn ? settings.lossWarnPercent : null;
   $('live-progress').textContent = `Seria ${setNumber} | Powt. ${reps.length}${target ? ` / ${target}` : ''}${limit ? ` | Limit spadku ${limit}%` : ''}`;
 
   // ---- ring
-  const metric = eccLive ? 'eccDuration' : settings.ringMetric;
+  const metric = decelLive ? 'brakingDecel' : eccLive ? 'eccDuration' : settings.ringMetric;
   let value = '–';
   let unit = 'm/s';
   let fraction = 0;
@@ -291,7 +294,7 @@ function renderLive({ flash = false } = {}) {
   $('ring-label').textContent = RING_METRICS[metric].short;
   $('ring-value').textContent = value;
   $('ring-unit').textContent = unit;
-  $('ring-zone').textContent = eccLive ? 'Trening ekscentryczny' : zone ? `${zone.name} · ${formatRange(zone, fmt)}` : 'Bez strefy prędkości';
+  $('ring-zone').textContent = decelLive ? (last ? `${fmt((last.brakingDecel ?? 0) / 9.81, 1)} g · czas zatrzymania ${fmt(last.brakingTime ?? 0, 2)} s` : 'Trening hamowania') : eccLive ? 'Trening ekscentryczny' : zone ? `${zone.name} · ${formatRange(zone, fmt)}` : 'Bez strefy prędkości';
   if (flash) {
     $('ring-value').classList.remove('flash');
     void $('ring-value').offsetWidth;
@@ -299,7 +302,7 @@ function renderLive({ flash = false } = {}) {
   }
 
   // ---- stats under the ring
-  $('tiles').innerHTML = (eccLive ? ECC_TILES : settings.tiles)
+  $('tiles').innerHTML = (decelLive ? DECEL_TILES : eccLive ? ECC_TILES : settings.tiles)
     .map((key) => {
       const m = METRICS[key];
       const warnClass = key === 'velocityLoss' && last && isWarn(last) ? ' warn' : '';
@@ -312,7 +315,7 @@ function renderLive({ flash = false } = {}) {
   const max = reps.length ? Math.max(...reps.map((r) => r.peakVelocity)) : null;
   $('set-avg').textContent = `ŚR: ${avg === null ? '–' : fmt(avg, 2)} m/s`;
   $('set-max').textContent = `MAX: ${max === null ? '–' : fmt(max, 2)} m/s`;
-  $('reps').innerHTML = eccLive ? eccRows(reps) : repRows(reps, zone);
+  $('reps').innerHTML = decelLive ? decelRows(reps) : eccLive ? eccRows(reps) : repRows(reps, zone);
   $('waiting').hidden = reps.length > 0;
   $('waiting').textContent = measuringSince === null ? 'Naciśnij Start, żeby mierzyć.' : 'Czekam na pierwsze powtórzenie…';
   $('reps-wrap').scrollTop = $('reps-wrap').scrollHeight;
@@ -326,6 +329,13 @@ function repRows(reps, zone) {
       const width = Math.max(4, (r.meanVelocity / top) * 100);
       return `<li class="${repClass(r, zone)}" data-rep="${i}" title="Kliknij, żeby usunąć"><span class="n">POWT. ${i + 1}</span><span class="track"><span class="fill" style="width:${width}%"></span></span><span class="v">${fmt(r.meanVelocity, 2)} m/s</span></li>`;
     })
+    .join('');
+}
+
+function decelRows(reps) {
+  const top = Math.max(...reps.map((r) => r.brakingDecel ?? 0), 0.0001);
+  return reps
+    .map((r, i) => `<li class="in" data-rep="${i}" title="Kliknij, żeby usunąć"><span class="n">POWT. ${i + 1}</span><span class="track"><span class="fill" style="width:${Math.max(4, ((r.brakingDecel ?? 0) / top) * 100)}%"></span></span><span class="v">${fmt(r.brakingDecel ?? 0, 1)} m/s² · ${fmt(r.brakingTime ?? 0, 2)} s</span></li>`)
     .join('');
 }
 
@@ -438,6 +448,7 @@ $('save-set').addEventListener('click', () => {
 function showSetDone(sets) {
   $('set-done-body').innerHTML = sets.length
     ? sets.map((set) => {
+        if (set.mode === 'decel') return `<div class="done-set"><div class="display-sm">Seria ${set.number} zapisana</div>${decelBlock(set)}</div>`;
         const s = setSummary(set);
         const line = (label, value) => `<div class="summary-line"><span class="muted">${label}</span><span class="num">${value}</span></div>`;
         const over = set.lossLimit && s.velocityLoss * 100 >= set.lossLimit;
@@ -454,7 +465,7 @@ function showSetDone(sets) {
             const avg = (k) => es.reduce((a, e) => a + e[k], 0) / es.length;
             return line('Śr. czas zejścia', `${fmt(avg('duration'), 2)} s`) + line('Śr. hamowanie', `${fmt(avg('brakingTime'), 2)} s · ${fmt(avg('brakingDecel'), 1)} m/s²`);
           })()}
-          ${set.lossLimit && set.mode !== 'ecc' ? line(`Spadek prędkości (limit ${set.lossLimit}%)`, `<span class="${over ? 'over' : ''}">${fmt(Math.max(0, s.velocityLoss) * 100, 0)}%</span>`) : ''}
+          ${set.lossLimit && (set.mode ?? 'con') === 'con' ? line(`Spadek prędkości (limit ${set.lossLimit}%)`, `<span class="${over ? 'over' : ''}">${fmt(Math.max(0, s.velocityLoss) * 100, 0)}%</span>`) : ''}
         </div>`;
       }).join('')
     : '<p class="center">Nie zarejestrowano żadnego powtórzenia.</p>';
@@ -534,7 +545,7 @@ function openSheet() {
   $('sheet-load').value = settings.load || '';
   const midSet = session && !session.startNextSet && session.currentSet?.reps.length;
   $('sheet-note').textContent = midSet ? 'Zmiana zacznie nową serię.' : '';
-  sheetEcc = settings.eccMode;
+  sheetPhase = settings.phaseMode;
   showPhase();
   $('sheet-reps-on').checked = settings.repsOn;
   $('sheet-reps').value = settings.repsTarget;
@@ -588,15 +599,22 @@ const closeSheet = () => ($('sheet').hidden = true);
 $('sheet-cancel').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', (e) => e.target === $('sheet') && closeSheet());
 
-let sheetEcc = false;
+let sheetPhase = 'con';
+const PHASE_NOTES = {
+  con: '',
+  ecc: 'Trening ekscentryczny: liczy zejścia. Mierzy czas zejścia i hamowanie przed zmianą kierunku.',
+  decel: 'Trening hamowania (drop catch, zeskoki, lądowania): liczy szybkie ruchy w dół i mierzy, jak szybko zostały zatrzymane. Jako masę wpisz to, co hamuje: ciężar sztangi przy drop catchu albo masę ciała przy zeskokach (czujnik na pasie). Wtedy aplikacja policzy też siłę i moc absorpcji.',
+};
 function showPhase() {
-  document.querySelectorAll('[data-phase]').forEach((b) => b.setAttribute('aria-checked', (b.dataset.phase === 'ecc') === sheetEcc));
-  $('sheet-phase-note').hidden = !sheetEcc;
+  document.querySelectorAll('[data-phase]').forEach((b) => b.setAttribute('aria-checked', b.dataset.phase === sheetPhase));
+  $('sheet-phase-note').textContent = PHASE_NOTES[sheetPhase];
+  $('sheet-phase-note').hidden = sheetPhase === 'con';
+  $('sheet-load-label').textContent = sheetPhase === 'decel' ? 'Masa, która hamuje [kg]' : 'Ciężar [kg]';
 }
 $('sheet-phase').addEventListener('click', (e) => {
   const b = e.target.closest('[data-phase]');
   if (!b) return;
-  sheetEcc = b.dataset.phase === 'ecc';
+  sheetPhase = b.dataset.phase;
   showPhase();
 });
 
@@ -650,10 +668,10 @@ $('sheet-form').addEventListener('submit', (e) => {
     lossWarnPercent: clamp(+$('sheet-loss').value || 20, 5, 60, 20),
   };
   Object.assign(settings, targets);
-  const phaseChanged = sheetEcc !== settings.eccMode;
-  settings.eccMode = sheetEcc;
+  const phaseChanged = sheetPhase !== settings.phaseMode;
+  settings.phaseMode = sheetPhase;
   applyDetection();
-  if (session) session.opts.eccentric = sheetEcc;
+  if (session) session.opts.measure = sheetPhase;
   // The set in progress was measured in the other phase: close it, the next rep starts a new one.
   if (phaseChanged && session && !session.startNextSet && session.currentSet?.reps.length) showAccepted(session.newSet());
   if (session && !session.startNextSet && session.currentSet) {
@@ -710,7 +728,7 @@ function setBlock(set, index) {
   const rows = set.reps
     .map((r, i) => `<tr data-rep="${i}" title="Kliknij, żeby usunąć"><td>${i + 1}</td><td class="${zone ? zoneStatus(zone, r.meanVelocity) : ''}">${fmt(r.meanVelocity, 2)}</td><td>${fmt(r.peakVelocity, 2)}</td><td>${fmt(r.timeToPeak * 1000, 0)}</td></tr>`)
     .join('');
-  const eccTitle = set.mode === 'ecc' ? ' · ekscentryka' : '';
+  const eccTitle = set.mode === 'decel' ? ' · hamowanie' : set.mode === 'ecc' ? ' · ekscentryka' : '';
   return `<div class="card set-block" data-set="${index}">
     <div class="head"><span class="display-sm">Seria ${set.number}${title ? ` · ${title}` : ''}${eccTitle}</span><span class="muted">${s.reps} powt.</span></div>
     ${zone ? `<div class="muted">Strefa: ${esc(zone.name)} ${formatRange(zone, fmt)}</div>` : ''}
@@ -720,7 +738,7 @@ function setBlock(set, index) {
       <thead><tr><th>Powt.</th><th>Średnia m/s</th><th>Max m/s</th><th>Do max ms</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    ${eccBlock(set)}
+    ${set.mode === 'decel' ? decelBlock(set) : eccBlock(set)}
     <div class="summary-line"><span class="muted">Średnia serii</span><span class="num">${fmt(s.avgMean, 2)} m/s</span></div>
     <div class="summary-line"><span class="muted">Spadek prędkości</span><span class="num">${s.velocityLoss > 0 ? '-' : ''}${fmt(s.velocityLoss * 100, 0)}%</span></div>
     ${set.load ? `<div class="summary-line"><span class="muted">Moc średnia</span><span class="num">${fmt(meanPower({ meanVelocity: s.avgMean }, set.load), 0)} W</span></div>
@@ -751,6 +769,34 @@ $('summary-sets').addEventListener('click', (e) => {
   updateWorkout(summaryId, { sets });
   renderers.summary();
 });
+
+/**
+ * Deceleration training (drop catch, drop landings): how fast the movement was stopped. Force and absorbed
+ * power need the braking mass (the set's load: bar for a drop catch, body mass for landings).
+ */
+function decelBlock(set) {
+  const rows = set.reps.map((r, i) => [i, r]).filter(([, r]) => r.brakingTime !== undefined);
+  if (!rows.length) return '';
+  const m = set.load || 0;
+  const avg = (k) => rows.reduce((a, [, r]) => a + r[k], 0) / rows.length;
+  const max = (k) => Math.max(...rows.map(([, r]) => r[k]));
+  const best = rows.reduce((a, b) => (b[1].brakingDecel > a[1].brakingDecel ? b : a));
+  const G = 9.81;
+  const line = (label, value) => `<div class="summary-line"><span class="muted">${label}</span><span class="num">${value}</span></div>`;
+  return `<div class="ecc-block">
+    <div class="display-sm">HAMOWANIE</div>
+    <table class="reps-table ecc-table">
+      <thead><tr><th>Powt.</th><th>Wejście m/s</th><th>Czas s</th><th>Droga cm</th><th>Śr. m/s²</th><th>Max g</th></tr></thead>
+      <tbody>${rows.map(([i, r]) => `<tr data-rep="${i}"><td>${i + 1}</td><td>${fmt(r.peakVelocity, 2)}</td><td>${fmt(r.brakingTime, 2)}</td><td>${fmt(r.brakingDistance, 0)}</td><td>${fmt(r.brakingDecel, 1)}</td><td>${fmt(r.peakBrakingDecel / G, 1)}</td></tr>`).join('')}</tbody>
+    </table>
+    ${line('Śr. prędkość wejścia', `${fmt(avg('peakVelocity'), 2)} m/s`)}
+    ${line('Śr. czas zatrzymania', `${fmt(avg('brakingTime'), 2)} s · ${fmt(avg('brakingDistance'), 0)} cm`)}
+    ${line('Śr. opóźnienie', `${fmt(avg('brakingDecel'), 1)} m/s² (${fmt(avg('brakingDecel') / G, 1)} g)`)}
+    ${line('Najlepsze hamowanie', `powt. ${best[0] + 1}: ${fmt(best[1].brakingDecel, 1)} m/s² w ${fmt(best[1].brakingTime, 2)} s`)}
+    ${m ? line('Siła hamowania śr. / max', `${fmt(m * (G + avg('brakingDecel')), 0)} / ${fmt(m * (G + max('peakBrakingDecel')), 0)} N`)
+      + line('Moc absorpcji max', `${fmt(m * max('brakingPowerPerKg'), 0)} W`) : line('Siła i moc absorpcji', 'wpisz masę w ustawieniach serii')}
+  </div>`;
+}
 
 /** Lowering phase of each rep: duration, top speed, and how the bar was braked before turning around. */
 function eccBlock(set) {
