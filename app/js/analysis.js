@@ -40,7 +40,43 @@ function peakPowerPerKg(samples, dt) {
 }
 
 /**
- * Metrics of one concentric phase.
+ * Braking: the part of a phase after its peak velocity, where the bar is slowed down to a stop
+ * (on the way down, the athlete "catching" the weight before turning it around).
+ * Time and distance of braking, mean deceleration (peak velocity / braking time) and the highest
+ * deceleration (smoothed over +-3 samples like the power calculation), in m/s^2.
+ */
+function braking(samples, peakAt, dt) {
+  const v = samples.map(([, mmPerS]) => mmPerS / 1000);
+  const n = samples.length - 1 - peakAt;
+  let peakDecel = 0;
+  for (let i = peakAt; i < v.length; i++) {
+    const from = Math.max(peakAt, i - ACCEL_HALF_WINDOW);
+    const to = Math.min(v.length - 1, i + ACCEL_HALF_WINDOW);
+    if (to > from) peakDecel = Math.max(peakDecel, (v[from] - v[to]) / ((to - from) * dt));
+  }
+  const time = n * dt;
+  return {
+    brakingTime: time,
+    brakingDistance: (samples[samples.length - 1][0] - samples[peakAt][0]) / 10,
+    brakingDecel: time > 0 ? v[peakAt] / time : 0,
+    peakBrakingDecel: peakDecel,
+  };
+}
+
+/** What is kept of a phase when it is stored next to the rep it precedes (the eccentric before a concentric). */
+export const eccentricOf = (phase) => ({
+  meanVelocity: phase.meanVelocity,
+  peakVelocity: phase.peakVelocity,
+  duration: phase.duration,
+  rom: phase.rom,
+  brakingTime: phase.brakingTime,
+  brakingDistance: phase.brakingDistance,
+  brakingDecel: phase.brakingDecel,
+  peakBrakingDecel: phase.peakBrakingDecel,
+});
+
+/**
+ * Metrics of one movement phase.
  * @typedef {{meanVelocity: number, peakVelocity: number, rom: number, duration: number,
  *            timeToPeak: number, startTime: number}} Rep
  * Velocities in m/s, rom in cm, durations/times in s.
@@ -68,6 +104,7 @@ export function repMetrics(samples, startIndex) {
     duration,
     timeToPeak: (peakAt + 1) * dt,
     startTime: startIndex * dt,
+    ...braking(samples, peakAt, dt),
   };
 }
 
@@ -142,6 +179,7 @@ export class Session {
     this.setDirection = null; // concentric direction of the set being performed
     this.pending = []; // auto mode: phases seen before the set's direction is known
     this.startNextSet = true; // the next accepted rep opens a new set
+    this.recent = []; // last phases in both directions, to attach each rep's eccentric phase
   }
 
   get currentSet() {
@@ -167,9 +205,12 @@ export class Session {
     const accepted = [];
     if (phase.startTime - this.lastPhaseEnd >= this.opts.setGapSeconds) accepted.push(...this.newSet());
     this.lastPhaseEnd = phase.startTime + phase.duration;
+    this.recent.push(phase);
+    if (this.recent.length > 12) this.recent.shift();
 
+    // Eccentric mode: the measured rep is the phase opposite to the concentric one.
     const fixed = { out: DIRECTION_OUT, in: DIRECTION_IN }[this.opts.direction];
-    this.setDirection ??= fixed ?? null;
+    this.setDirection ??= fixed ? (this.opts.eccentric ? -fixed : fixed) : null;
     if (this.setDirection !== null) {
       if (phase.direction === this.setDirection) accepted.push(...this.accept([phase]));
       return accepted;
@@ -193,7 +234,8 @@ export class Session {
       const phases = this.pending.filter((p) => p.direction === dir);
       return phases.length ? phases.reduce((a, p) => a + p.meanVelocity, 0) / phases.length : 0;
     };
-    this.setDirection = avg(DIRECTION_OUT) >= avg(DIRECTION_IN) ? DIRECTION_OUT : DIRECTION_IN;
+    const faster = avg(DIRECTION_OUT) >= avg(DIRECTION_IN) ? DIRECTION_OUT : DIRECTION_IN;
+    this.setDirection = this.opts.eccentric ? -faster : faster;
     const accepted = this.accept(this.pending.filter((p) => p.direction === this.setDirection));
     this.pending = [];
     return accepted;
@@ -208,6 +250,12 @@ export class Session {
         this.startNextSet = false;
       }
       const set = this.currentSet;
+      if (this.opts.eccentric) rep.phase = 'ecc';
+      else {
+        // The opposite phase that ended just before this rep is its eccentric (lowering) phase.
+        const ecc = [...this.recent].reverse().find((p) => p.direction !== rep.direction && p.startTime + p.duration <= rep.startTime + 0.05);
+        if (ecc && rep.startTime - (ecc.startTime + ecc.duration) <= 2) rep.eccentric = eccentricOf(ecc);
+      }
       set.reps.push(rep);
       return { set, rep };
     });

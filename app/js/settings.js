@@ -8,6 +8,14 @@ const powerMetric = (label, short, compute) => ({
   format: (r, set) => (set?.load > 0 ? fmt(compute(r, set.load), 0) : '–'),
 });
 
+// Eccentric data of a rep: the rep itself in eccentric mode, otherwise the lowering phase before it.
+export const eccOf = (r) => (r.phase === 'ecc' ? r : r.eccentric ?? null);
+const eccMetric = (label, short, unit, key, digits) => ({
+  label, short, unit, icon: 'clock', ecc: true,
+  value: (r) => eccOf(r)?.[key] ?? 0,
+  format: (r) => (eccOf(r) ? fmt(eccOf(r)[key], digits) : '–'),
+});
+
 export const METRICS = {
   meanVelocity: { label: 'Prędkość średnia', short: 'Średnia', unit: 'm/s', icon: 'speed', value: (r) => r.meanVelocity, format: (r) => fmt(r.meanVelocity, 2) },
   peakVelocity: { label: 'Prędkość max', short: 'Max', unit: 'm/s', icon: 'gauge', value: (r) => r.peakVelocity, format: (r) => fmt(r.peakVelocity, 2) },
@@ -16,6 +24,10 @@ export const METRICS = {
   rom: { label: 'Odległość', short: 'Odległość', unit: 'cm', icon: 'ruler', value: (r) => r.rom, format: (r) => fmt(r.rom, 0) },
   velocityLoss: { label: 'Spadek prędkości', short: 'Spadek', unit: '%', icon: 'trend', format: (r) => (r.velocityLoss > 0 ? `-${fmt(r.velocityLoss * 100, 0)}` : '0') },
   duration: { label: 'Czas koncentryczny', short: 'Czas', unit: 's', icon: 'clock', format: (r) => fmt(r.duration, 2) },
+  eccDuration: eccMetric('Czas zejścia', 'Zejście', 's', 'duration', 2),
+  eccPeak: { ...eccMetric('Prędkość max zejścia', 'Max zejścia', 'm/s', 'peakVelocity', 2), icon: 'gauge' },
+  brakingTime: eccMetric('Czas hamowania', 'Hamowanie', 's', 'brakingTime', 2),
+  brakingDecel: { ...eccMetric('Siła hamowania (śr. opóźnienie)', 'Hamowanie', 'm/s²', 'brakingDecel', 1), icon: 'trend' },
   timeToPeak: { label: 'Czas do max', short: 'Do max', unit: 'ms', icon: 'clock', format: (r) => fmt(r.timeToPeak * 1000, 0) },
 };
 
@@ -29,6 +41,8 @@ export const RING_METRICS = {
   power: { label: 'Moc śr.', short: 'MOC ŚR' },
   peakPower: { label: 'Moc max', short: 'MOC MAX' },
   zonePercent: { label: '% w strefie', short: 'W STREFIE' },
+  eccDuration: { label: 'Czas zejścia', short: 'CZAS ZEJŚCIA' },
+  brakingDecel: { label: 'Siła hamowania', short: 'HAMOWANIE' },
 };
 
 export const EXERCISES = [
@@ -48,6 +62,7 @@ export const DEFAULT_SETTINGS = {
   vibrate: true,
   beep: false,
   countdownSeconds: 5,
+  eccMode: false,
   activeZoneId: null,
   customZone: null, // {id: 'custom', name, min, max}
   zones: null, // [{id, name, description, min, max, icon}]; null = PRESET_ZONES

@@ -108,3 +108,36 @@ test('session splits sets on long pauses and on demand', () => {
 test('velocity loss is zero without a reference', () => {
   assert.equal(velocityLoss(0, 0.5), 0);
 });
+
+import { repMetrics as rm2, Session as S2 } from '../app/js/analysis.js';
+
+test('braking: time, distance and deceleration after peak velocity', () => {
+  // accelerate to 1 m/s over 0.5 s, then brake to 0 over 0.25 s (100 Hz)
+  const samples = [];
+  let pos = 0;
+  for (let i = 0; i < 75; i++) {
+    const v = i < 50 ? (i + 1) * 20 : (75 - i - 1) * 40; // mm/s
+    pos += v / 100;
+    samples.push([pos, v]);
+  }
+  const r = rm2(samples, 0);
+  assert.ok(Math.abs(r.brakingTime - 0.25) < 0.011, r.brakingTime);
+  assert.ok(Math.abs(r.brakingDecel - 4) < 0.2, r.brakingDecel);
+  assert.ok(r.peakBrakingDecel >= 3.9 && r.peakBrakingDecel < 4.5, r.peakBrakingDecel);
+  assert.ok(r.brakingDistance > 10 && r.brakingDistance < 14, r.brakingDistance);
+});
+
+test('eccentric data is attached to the rep; eccentric mode counts the lowering', () => {
+  const phase = (dir, t, v) => ({ direction: dir, startTime: t, duration: 1, meanVelocity: v, peakVelocity: v + 0.2, rom: 50, brakingTime: 0.3, brakingDistance: 6, brakingDecel: 2, peakBrakingDecel: 3 });
+  const con = new S2({ direction: 'out' });
+  con.addPhase(phase(-1, 0, 0.3));
+  const [{ rep }] = con.addPhase(phase(1, 1.2, 0.7));
+  assert.equal(rep.eccentric.meanVelocity, 0.3);
+  assert.equal(rep.eccentric.brakingDecel, 2);
+
+  const ecc = new S2({ direction: 'out', eccentric: true });
+  assert.equal(ecc.addPhase(phase(1, 0, 0.7)).length, 0);
+  const [{ rep: e }] = ecc.addPhase(phase(-1, 1.2, 0.3));
+  assert.equal(e.phase, 'ecc');
+  assert.equal(e.meanVelocity, 0.3);
+});

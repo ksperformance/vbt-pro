@@ -1,4 +1,4 @@
-import { RepDetector, Session, setSummary, velocityLoss, meanPower, peakPower } from './analysis.js';
+import { RepDetector, Session, setSummary, velocityLoss, meanPower, peakPower, DEFAULT_DETECTION } from './analysis.js';
 import { BleSensor, DemoSensor, bluetoothAvailable } from './sensor.js';
 import { METRICS, MAX_TILES, RING_METRICS, EXERCISES, fmt, loadSettings, saveSettings, batteryPercent } from './settings.js';
 import {
@@ -11,6 +11,7 @@ import {
   workoutByExercise, workoutMinutes,
 } from './progress.js';
 import { initSync, signIn, signOutUser, syncNow, onSyncState, state as syncState } from './sync.js';
+import { eccOf } from './settings.js';
 import { $, esc, icon, initials, formatDate, ring, barChart, lineChart, sparkline, colChart, lvChart } from './ui.js';
 
 let settings = loadSettings();
@@ -82,11 +83,22 @@ renderers.setup = () => {
 
 $('setup-card').addEventListener('click', openSheet);
 
+// Slow, controlled lowering moves the bar more gently than a concentric push, so eccentric mode
+// accepts slower phases (still above bar wobble).
+const ECC_DETECTION = { startVelocity: 80, minPeakVelocity: 120 };
+function applyDetection() {
+  if (!detector) return;
+  Object.assign(detector.opts, DEFAULT_DETECTION, settings.eccMode ? ECC_DETECTION : {});
+}
+const ECC_TILES = ['eccPeak', 'brakingTime', 'brakingDecel'];
+
 function newSession() {
   session = new Session({
     setGapSeconds: settings.setGapSeconds,
     direction: settings.direction,
+    eccentric: settings.eccMode,
     newSetInfo: () => ({
+      mode: settings.eccMode ? 'ecc' : 'con',
       athleteId: settings.athleteId,
       exercise: settings.exercise,
       load: settings.load,
@@ -125,6 +137,7 @@ async function start(source) {
   sensor = source;
   newSession();
   detector = new RepDetector(onPhase);
+  applyDetection();
   sensor.addEventListener('state', renderConnection);
   sensor.addEventListener('battery', (e) => {
     battery = e.detail;
@@ -201,7 +214,7 @@ function showAccepted(accepted) {
   if (!$('live').hidden) renderLive({ flash: true });
 }
 
-const isWarn = (rep) => settings.lossOn && rep.velocityLoss * 100 >= settings.lossWarnPercent;
+const isWarn = (rep) => rep.phase !== 'ecc' && settings.lossOn && rep.velocityLoss * 100 >= settings.lossWarnPercent;
 
 let audio = null;
 function warn() {
@@ -236,16 +249,17 @@ function renderLive({ flash = false } = {}) {
   const zone = set ? set.zone : zoneSnapshot(activeZone());
   const setNumber = set ? set.number : session.sets.length + 1;
 
+  const eccLive = set ? set.mode === 'ecc' : settings.eccMode;
   renderAthletePickers();
   $('live-who').textContent = `Ćwiczenie i ciężar: ${loadText(set ? set.load : settings.load)}`;
   renderControls();
-  $('live-exercise').textContent = (set ? set.exercise : settings.exercise) || 'Trening';
+  $('live-exercise').textContent = `${(set ? set.exercise : settings.exercise) || 'Trening'}${eccLive ? ' · ekscentryka' : ''}`;
   const target = set ? set.targetReps : settings.repsOn ? settings.repsTarget : null;
-  const limit = set ? set.lossLimit : settings.lossOn ? settings.lossWarnPercent : null;
+  const limit = eccLive ? null : set ? set.lossLimit : settings.lossOn ? settings.lossWarnPercent : null;
   $('live-progress').textContent = `Seria ${setNumber} | Powt. ${reps.length}${target ? ` / ${target}` : ''}${limit ? ` | Limit spadku ${limit}%` : ''}`;
 
   // ---- ring
-  const metric = settings.ringMetric;
+  const metric = eccLive ? 'eccDuration' : settings.ringMetric;
   let value = '–';
   let unit = 'm/s';
   let fraction = 0;
@@ -269,7 +283,7 @@ function renderLive({ flash = false } = {}) {
       fraction = isVelocityMetric(metric)
         ? ringFraction(zone, m.value(last, set))
         : m.value(last, set) / (Math.max(...reps.map((r) => m.value(r, set))) || 1);
-      status = zone ? zoneStatus(zone, last.meanVelocity) : isWarn(last) ? 'below' : null;
+      status = eccLive ? 'in' : zone ? zoneStatus(zone, last.meanVelocity) : isWarn(last) ? 'below' : null;
     }
   }
   const tickAt = zone && isVelocityMetric(metric) ? zone.min / zone.max : null;
@@ -277,7 +291,7 @@ function renderLive({ flash = false } = {}) {
   $('ring-label').textContent = RING_METRICS[metric].short;
   $('ring-value').textContent = value;
   $('ring-unit').textContent = unit;
-  $('ring-zone').textContent = zone ? `${zone.name} · ${formatRange(zone, fmt)}` : 'Bez strefy prędkości';
+  $('ring-zone').textContent = eccLive ? 'Trening ekscentryczny' : zone ? `${zone.name} · ${formatRange(zone, fmt)}` : 'Bez strefy prędkości';
   if (flash) {
     $('ring-value').classList.remove('flash');
     void $('ring-value').offsetWidth;
@@ -285,7 +299,7 @@ function renderLive({ flash = false } = {}) {
   }
 
   // ---- stats under the ring
-  $('tiles').innerHTML = settings.tiles
+  $('tiles').innerHTML = (eccLive ? ECC_TILES : settings.tiles)
     .map((key) => {
       const m = METRICS[key];
       const warnClass = key === 'velocityLoss' && last && isWarn(last) ? ' warn' : '';
@@ -298,7 +312,7 @@ function renderLive({ flash = false } = {}) {
   const max = reps.length ? Math.max(...reps.map((r) => r.peakVelocity)) : null;
   $('set-avg').textContent = `ŚR: ${avg === null ? '–' : fmt(avg, 2)} m/s`;
   $('set-max').textContent = `MAX: ${max === null ? '–' : fmt(max, 2)} m/s`;
-  $('reps').innerHTML = repRows(reps, zone);
+  $('reps').innerHTML = eccLive ? eccRows(reps) : repRows(reps, zone);
   $('waiting').hidden = reps.length > 0;
   $('waiting').textContent = measuringSince === null ? 'Naciśnij Start, żeby mierzyć.' : 'Czekam na pierwsze powtórzenie…';
   $('reps-wrap').scrollTop = $('reps-wrap').scrollHeight;
@@ -312,6 +326,13 @@ function repRows(reps, zone) {
       const width = Math.max(4, (r.meanVelocity / top) * 100);
       return `<li class="${repClass(r, zone)}" data-rep="${i}" title="Kliknij, żeby usunąć"><span class="n">POWT. ${i + 1}</span><span class="track"><span class="fill" style="width:${width}%"></span></span><span class="v">${fmt(r.meanVelocity, 2)} m/s</span></li>`;
     })
+    .join('');
+}
+
+function eccRows(reps) {
+  const top = Math.max(...reps.map((r) => r.duration), 0.0001);
+  return reps
+    .map((r, i) => `<li class="in" data-rep="${i}" title="Kliknij, żeby usunąć"><span class="n">POWT. ${i + 1}</span><span class="track"><span class="fill" style="width:${Math.max(4, (r.duration / top) * 100)}%"></span></span><span class="v">${fmt(r.duration, 2)} s · ${fmt(r.brakingDecel ?? 0, 1)} m/s²</span></li>`)
     .join('');
 }
 
@@ -427,7 +448,13 @@ function showSetDone(sets) {
           ${line('Najszybsze powtórzenie', `${fmt(s.bestMean, 2)} m/s`)}
           ${line('Prędkość max', `${fmt(s.peak, 2)} m/s`)}
           ${set.load ? line('Moc średnia', `${fmt(meanPower({ meanVelocity: s.avgMean }, set.load), 0)} W`) : ''}
-          ${set.lossLimit ? line(`Spadek prędkości (limit ${set.lossLimit}%)`, `<span class="${over ? 'over' : ''}">${fmt(Math.max(0, s.velocityLoss) * 100, 0)}%</span>`) : ''}
+          ${(() => {
+            const es = set.reps.map(eccOf).filter((e) => e && e.brakingTime !== undefined);
+            if (!es.length) return '';
+            const avg = (k) => es.reduce((a, e) => a + e[k], 0) / es.length;
+            return line('Śr. czas zejścia', `${fmt(avg('duration'), 2)} s`) + line('Śr. hamowanie', `${fmt(avg('brakingTime'), 2)} s · ${fmt(avg('brakingDecel'), 1)} m/s²`);
+          })()}
+          ${set.lossLimit && set.mode !== 'ecc' ? line(`Spadek prędkości (limit ${set.lossLimit}%)`, `<span class="${over ? 'over' : ''}">${fmt(Math.max(0, s.velocityLoss) * 100, 0)}%</span>`) : ''}
         </div>`;
       }).join('')
     : '<p class="center">Nie zarejestrowano żadnego powtórzenia.</p>';
@@ -507,6 +534,8 @@ function openSheet() {
   $('sheet-load').value = settings.load || '';
   const midSet = session && !session.startNextSet && session.currentSet?.reps.length;
   $('sheet-note').textContent = midSet ? 'Zmiana zacznie nową serię.' : '';
+  sheetEcc = settings.eccMode;
+  showPhase();
   $('sheet-reps-on').checked = settings.repsOn;
   $('sheet-reps').value = settings.repsTarget;
   $('sheet-loss-on').checked = settings.lossOn;
@@ -559,6 +588,18 @@ const closeSheet = () => ($('sheet').hidden = true);
 $('sheet-cancel').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', (e) => e.target === $('sheet') && closeSheet());
 
+let sheetEcc = false;
+function showPhase() {
+  document.querySelectorAll('[data-phase]').forEach((b) => b.setAttribute('aria-checked', (b.dataset.phase === 'ecc') === sheetEcc));
+  $('sheet-phase-note').hidden = !sheetEcc;
+}
+$('sheet-phase').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-phase]');
+  if (!b) return;
+  sheetEcc = b.dataset.phase === 'ecc';
+  showPhase();
+});
+
 function showTargets() {
   $('sheet-reps-row').hidden = !$('sheet-reps-on').checked;
   $('sheet-loss-row').hidden = !$('sheet-loss-on').checked;
@@ -609,6 +650,12 @@ $('sheet-form').addEventListener('submit', (e) => {
     lossWarnPercent: clamp(+$('sheet-loss').value || 20, 5, 60, 20),
   };
   Object.assign(settings, targets);
+  const phaseChanged = sheetEcc !== settings.eccMode;
+  settings.eccMode = sheetEcc;
+  applyDetection();
+  if (session) session.opts.eccentric = sheetEcc;
+  // The set in progress was measured in the other phase: close it, the next rep starts a new one.
+  if (phaseChanged && session && !session.startNextSet && session.currentSet?.reps.length) showAccepted(session.newSet());
   if (session && !session.startNextSet && session.currentSet) {
     session.currentSet.targetReps = targets.repsOn ? targets.repsTarget : null;
     session.currentSet.lossLimit = targets.lossOn ? targets.lossWarnPercent : null;
@@ -663,8 +710,9 @@ function setBlock(set, index) {
   const rows = set.reps
     .map((r, i) => `<tr data-rep="${i}" title="Kliknij, żeby usunąć"><td>${i + 1}</td><td class="${zone ? zoneStatus(zone, r.meanVelocity) : ''}">${fmt(r.meanVelocity, 2)}</td><td>${fmt(r.peakVelocity, 2)}</td><td>${fmt(r.timeToPeak * 1000, 0)}</td></tr>`)
     .join('');
+  const eccTitle = set.mode === 'ecc' ? ' · ekscentryka' : '';
   return `<div class="card set-block" data-set="${index}">
-    <div class="head"><span class="display-sm">Seria ${set.number}${title ? ` · ${title}` : ''}</span><span class="muted">${s.reps} powt.</span></div>
+    <div class="head"><span class="display-sm">Seria ${set.number}${title ? ` · ${title}` : ''}${eccTitle}</span><span class="muted">${s.reps} powt.</span></div>
     ${zone ? `<div class="muted">Strefa: ${esc(zone.name)} ${formatRange(zone, fmt)}</div>` : ''}
     ${barChart(set.reps.map((r) => r.meanVelocity), { zone, statusOf: (v) => (zone ? zoneStatus(zone, v) : '') })}
     <p class="muted hint">Kliknij powtórzenie na wykresie lub w tabeli, żeby je usunąć.</p>
@@ -672,6 +720,7 @@ function setBlock(set, index) {
       <thead><tr><th>Powt.</th><th>Średnia m/s</th><th>Max m/s</th><th>Do max ms</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    ${eccBlock(set)}
     <div class="summary-line"><span class="muted">Średnia serii</span><span class="num">${fmt(s.avgMean, 2)} m/s</span></div>
     <div class="summary-line"><span class="muted">Spadek prędkości</span><span class="num">${s.velocityLoss > 0 ? '-' : ''}${fmt(s.velocityLoss * 100, 0)}%</span></div>
     ${set.load ? `<div class="summary-line"><span class="muted">Moc średnia</span><span class="num">${fmt(meanPower({ meanVelocity: s.avgMean }, set.load), 0)} W</span></div>
@@ -702,6 +751,23 @@ $('summary-sets').addEventListener('click', (e) => {
   updateWorkout(summaryId, { sets });
   renderers.summary();
 });
+
+/** Lowering phase of each rep: duration, top speed, and how the bar was braked before turning around. */
+function eccBlock(set) {
+  const rows = set.reps.map((r, i) => [i, eccOf(r)]).filter(([, e]) => e && e.brakingTime !== undefined);
+  if (!rows.length) return '';
+  const avg = (k) => rows.reduce((a, [, e]) => a + e[k], 0) / rows.length;
+  return `<div class="ecc-block">
+    <div class="display-sm">EKSCENTRYKA (ZEJŚCIE)</div>
+    <table class="reps-table ecc-table">
+      <thead><tr><th>Powt.</th><th>Zejście s</th><th>Max m/s</th><th>Hamow. s</th><th>Hamow. m/s²</th></tr></thead>
+      <tbody>${rows.map(([i, e]) => `<tr data-rep="${i}"><td>${i + 1}</td><td>${fmt(e.duration, 2)}</td><td>${fmt(e.peakVelocity, 2)}</td><td>${fmt(e.brakingTime, 2)}</td><td>${fmt(e.brakingDecel, 1)}</td></tr>`).join('')}</tbody>
+    </table>
+    <div class="summary-line"><span class="muted">Śr. czas zejścia</span><span class="num">${fmt(avg('duration'), 2)} s</span></div>
+    <div class="summary-line"><span class="muted">Śr. czas hamowania</span><span class="num">${fmt(avg('brakingTime'), 2)} s (${fmt(avg('brakingDistance'), 0)} cm)</span></div>
+    <div class="summary-line"><span class="muted">Śr. siła hamowania</span><span class="num">${fmt(avg('brakingDecel'), 1)} m/s² · max ${fmt(Math.max(...rows.map(([, e]) => e.peakBrakingDecel)), 1)}</span></div>
+  </div>`;
+}
 
 function renderApprove(workout) {
   $('approve').innerHTML = workout.approved ? `${icon('check')} Zatwierdzono` : 'Zatwierdź wynik';
