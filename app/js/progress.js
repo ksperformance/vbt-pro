@@ -13,7 +13,7 @@ const FLAT_THRESHOLD = 0.05;
 // "Consistent" when at least this share of session-to-session steps did not go down.
 const CONSISTENT_SHARE = 0.7;
 
-const matching = (w, exercise, load) => w.sets.filter((s) => s.mode !== 'ecc' && s.exercise === exercise && (load === null || s.load === load));
+const matching = (w, exercise, load) => w.sets.filter((s) => (s.mode ?? 'con') === 'con' && s.exercise === exercise && (load === null || s.load === load));
 
 /**
  * One row per workout that has sets of the exercise (at the load, if given), oldest first.
@@ -103,7 +103,7 @@ export const TREND_LABELS = {
  * exercise's main load when there is one, so different weights are not mixed.
  */
 export function exerciseOverview(workouts, key = 'best') {
-  const exercises = [...new Set(workouts.flatMap((w) => w.sets.filter((s) => s.mode !== 'ecc').map((s) => s.exercise)).filter(Boolean))];
+  const exercises = [...new Set(workouts.flatMap((w) => w.sets.filter((s) => (s.mode ?? 'con') === 'con').map((s) => s.exercise)).filter(Boolean))];
   return exercises
     .map((exercise) => {
       const load = mainLoad(workouts, exercise);

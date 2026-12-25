@@ -49,10 +49,13 @@ function braking(samples, peakAt, dt) {
   const v = samples.map(([, mmPerS]) => mmPerS / 1000);
   const n = samples.length - 1 - peakAt;
   let peakDecel = 0;
+  let peakPower = 0; // highest power absorbed while braking, per kg: v * (g + deceleration)
   for (let i = peakAt; i < v.length; i++) {
     const from = Math.max(peakAt, i - ACCEL_HALF_WINDOW);
     const to = Math.min(v.length - 1, i + ACCEL_HALF_WINDOW);
-    if (to > from) peakDecel = Math.max(peakDecel, (v[from] - v[to]) / ((to - from) * dt));
+    const decel = to > from ? (v[from] - v[to]) / ((to - from) * dt) : 0;
+    peakDecel = Math.max(peakDecel, decel);
+    peakPower = Math.max(peakPower, v[i] * (G + decel));
   }
   const time = n * dt;
   return {
@@ -60,6 +63,7 @@ function braking(samples, peakAt, dt) {
     brakingDistance: (samples[samples.length - 1][0] - samples[peakAt][0]) / 10,
     brakingDecel: time > 0 ? v[peakAt] / time : 0,
     peakBrakingDecel: peakDecel,
+    brakingPowerPerKg: peakPower,
   };
 }
 
@@ -73,6 +77,7 @@ export const eccentricOf = (phase) => ({
   brakingDistance: phase.brakingDistance,
   brakingDecel: phase.brakingDecel,
   peakBrakingDecel: phase.peakBrakingDecel,
+  brakingPowerPerKg: phase.brakingPowerPerKg,
 });
 
 /**
@@ -182,6 +187,11 @@ export class Session {
     this.recent = []; // last phases in both directions, to attach each rep's eccentric phase
   }
 
+  /** What a rep is: 'con' (concentric), 'ecc' (controlled lowering) or 'decel' (drop / landing). */
+  get measure() {
+    return this.opts.measure ?? (this.opts.eccentric ? 'ecc' : 'con');
+  }
+
   get currentSet() {
     return this.sets[this.sets.length - 1];
   }
@@ -210,7 +220,9 @@ export class Session {
 
     // Eccentric mode: the measured rep is the phase opposite to the concentric one.
     const fixed = { out: DIRECTION_OUT, in: DIRECTION_IN }[this.opts.direction];
-    this.setDirection ??= fixed ? (this.opts.eccentric ? -fixed : fixed) : null;
+    // 'ecc' and 'decel' (drops, landings) measure the downward phase, opposite to the concentric one.
+    const down = this.measure !== 'con';
+    this.setDirection ??= fixed ? (down ? -fixed : fixed) : null;
     if (this.setDirection !== null) {
       if (phase.direction === this.setDirection) accepted.push(...this.accept([phase]));
       return accepted;
@@ -235,7 +247,8 @@ export class Session {
       return phases.length ? phases.reduce((a, p) => a + p.meanVelocity, 0) / phases.length : 0;
     };
     const faster = avg(DIRECTION_OUT) >= avg(DIRECTION_IN) ? DIRECTION_OUT : DIRECTION_IN;
-    this.setDirection = this.opts.eccentric ? -faster : faster;
+    // A controlled lowering is the slower phase; a drop or a landing is the faster one.
+    this.setDirection = this.measure === 'ecc' ? -faster : faster;
     const accepted = this.accept(this.pending.filter((p) => p.direction === this.setDirection));
     this.pending = [];
     return accepted;
@@ -250,7 +263,7 @@ export class Session {
         this.startNextSet = false;
       }
       const set = this.currentSet;
-      if (this.opts.eccentric) rep.phase = 'ecc';
+      if (this.measure !== 'con') rep.phase = 'ecc';
       else {
         // The opposite phase that ended just before this rep is its eccentric (lowering) phase.
         const ecc = [...this.recent].reverse().find((p) => p.direction !== rep.direction && p.startTime + p.duration <= rep.startTime + 0.05);

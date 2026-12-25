@@ -141,3 +141,14 @@ test('eccentric data is attached to the rep; eccentric mode counts the lowering'
   assert.equal(e.phase, 'ecc');
   assert.equal(e.meanVelocity, 0.3);
 });
+
+test('deceleration mode measures the fast downward phase', () => {
+  const phase = (dir, t, v) => ({ direction: dir, startTime: t, duration: 0.5, meanVelocity: v, peakVelocity: v + 0.5, rom: 40 });
+  const fixed = new S2({ direction: 'out', measure: 'decel' });
+  assert.equal(fixed.addPhase(phase(1, 0, 0.4)).length, 0);
+  assert.equal(fixed.addPhase(phase(-1, 1, 1.5))[0].rep.phase, 'ecc');
+  const auto = new S2({ direction: 'auto', measure: 'decel' });
+  auto.addPhase(phase(-1, 0, 1.6));
+  const got = auto.addPhase(phase(1, 1, 0.4));
+  assert.deepEqual(got.map((a) => a.rep.direction), [-1]);
+});
